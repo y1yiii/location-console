@@ -34,7 +34,7 @@ def main():
     env['CGO_ENABLED'] = '0'
     env['GOTOOLCHAIN'] = 'local'
     def go(*parts):
-        return subprocess.check_output([args.go, *parts], cwd=ROOT, env=env, text=True).strip()
+        return subprocess.check_output([args.go, *parts], cwd=ROOT, env=env, text=True, encoding='utf-8').strip()
     native_os, native_arch = go('env', 'GOOS', 'GOARCH').splitlines()
     target_os, target_arch = (args.target or f'{native_os}/{native_arch}').split('/')
     if (target_os, target_arch) not in {('windows', 'amd64'), ('darwin', 'arm64')}:
