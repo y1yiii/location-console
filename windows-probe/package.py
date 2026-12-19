@@ -33,13 +33,14 @@ def main():
     env = os.environ.copy()
     env['CGO_ENABLED'] = '0'
     env['GOTOOLCHAIN'] = 'local'
+    version = re.search(r'const probeVersion = "([0-9.]+)"', (ROOT / 'storage.go').read_text(encoding='utf-8')).group(1)
     def go(*parts):
         return subprocess.check_output([args.go, *parts], cwd=ROOT, env=env, text=True, encoding='utf-8').strip()
     native_os, native_arch = go('env', 'GOOS', 'GOARCH').splitlines()
     target_os, target_arch = (args.target or f'{native_os}/{native_arch}').split('/')
     if (target_os, target_arch) not in {('windows', 'amd64'), ('darwin', 'arm64')}:
         raise SystemExit('Initial probe targets are windows/amd64 and darwin/arm64.')
-    name = f'BifrostProbe-{target_os}-{target_arch}-0.1.0-{args.commit[:8]}'
+    name = f'BifrostProbe-{target_os}-{target_arch}-{version}-{args.commit[:8]}'
     output = args.out.resolve()
     directory = output / name
     if directory.exists():
@@ -85,7 +86,9 @@ def main():
     if target_os == 'windows':
         (directory / '启动验证工具.cmd').write_bytes(
             b'@echo off\r\nchcp 65001 >nul\r\ncd /d "%~dp0"\r\n"%~dp0BifrostProbe.exe"\r\necho.\r\npause\r\n')
-    metadata = {'probe_version': '0.1.0', 'commit': args.commit, 'target': f'{target_os}/{target_arch}',
+        (directory / '仅检查连接.cmd').write_bytes(
+            b'@echo off\r\nchcp 65001 >nul\r\ncd /d "%~dp0"\r\n"%~dp0BifrostProbe.exe" --diagnose\r\necho.\r\npause\r\n')
+    metadata = {'probe_version': version, 'commit': args.commit, 'target': f'{target_os}/{target_arch}',
                 'go': go('version'), 'backend': 'go-ios v1.3.2', 'device_validation': 'not_performed_by_build',
                 'executable_sha256': hashlib.sha256(executable.read_bytes()).hexdigest(), 'modules': manifest}
     (directory / 'build-manifest.json').write_text(json.dumps(metadata, ensure_ascii=False, indent=2) + '\n', encoding='utf-8')

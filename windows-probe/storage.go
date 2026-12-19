@@ -10,7 +10,7 @@ import (
 	"time"
 )
 
-const probeVersion = "0.1.0"
+const probeVersion = "0.1.1"
 const backendVersion = "go-ios v1.3.2"
 
 var buildCommit = "local"
@@ -75,32 +75,39 @@ func loadSession(root string) (*Session, error) {
 }
 
 type Record struct {
-	At     time.Time      `json:"at"`
-	Action string         `json:"action"`
-	Result string         `json:"result"`
-	Code   string         `json:"code,omitempty"`
-	Stats  *PlaybackStats `json:"host_send_stats,omitempty"`
+	At        time.Time      `json:"at"`
+	Action    string         `json:"action"`
+	Result    string         `json:"result"`
+	Code      string         `json:"code,omitempty"`
+	Stats     *PlaybackStats `json:"host_send_stats,omitempty"`
+	Discovery *DiscoveryInfo `json:"discovery,omitempty"`
+}
+
+type HostSupport struct {
+	AppleService string `json:"apple_mobile_device_service"`
+	USBMuxBridge string `json:"usbmux_bridge"`
 }
 
 // A typed allowlist: never serialize Event, Device, Session or raw library errors.
 type Report struct {
-	Schema          int      `json:"schema"`
-	Version         string   `json:"probe_version"`
-	Commit          string   `json:"commit"`
-	Backend         string   `json:"backend"`
-	OS              string   `json:"os"`
-	OSVersion       string   `json:"os_version"`
-	Arch            string   `json:"arch"`
-	RecoveryPending bool     `json:"recovery_pending"`
-	DeviceCount     int      `json:"usb_iphone_count"`
-	Model           string   `json:"model,omitempty"`
-	IOS             string   `json:"ios,omitempty"`
-	Records         []Record `json:"records"`
-	Measurements    string   `json:"measurements"`
+	Schema          int          `json:"schema"`
+	Version         string       `json:"probe_version"`
+	Commit          string       `json:"commit"`
+	Backend         string       `json:"backend"`
+	OS              string       `json:"os"`
+	OSVersion       string       `json:"os_version"`
+	Arch            string       `json:"arch"`
+	RecoveryPending bool         `json:"recovery_pending"`
+	DeviceCount     *int         `json:"usb_iphone_count"`
+	HostSupport     *HostSupport `json:"host_support,omitempty"`
+	Model           string       `json:"model,omitempty"`
+	IOS             string       `json:"ios,omitempty"`
+	Records         []Record     `json:"records"`
+	Measurements    string       `json:"measurements"`
 }
 
 func newReport() Report {
-	return Report{Schema: 1, Version: probeVersion, Commit: buildCommit, Backend: backendVersion,
+	return Report{Schema: 2, Version: probeVersion, Commit: buildCommit, Backend: backendVersion,
 		OS: runtime.GOOS, OSVersion: hostVersion(), Arch: runtime.GOARCH, Records: []Record{},
 		Measurements: "Host command results only. Device coordinates, CLLocation.speed and real-position restoration require separate iPhone observation; not measured by this report."}
 }

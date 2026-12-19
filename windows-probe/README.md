@@ -1,4 +1,6 @@
-# Bifrost Windows 设备验证工具 0.1.0
+# Bifrost Windows 设备验证工具 0.1.1
+
+0.1.1 增加 Windows Apple 设备服务状态、USB 枚举与手机信息读取阶段的分别诊断。没有完成检查时，报告中的手机数量为 null；读取失败不会再被误解成完全没有 USB 设备。包内提供「仅检查连接.cmd」，不建立开发连接或发送定位，适合先排查驱动和信任。
 
 这是下一版的第一阶段测试工具，不是已经完成适配的 Bifrost 客户端。用于验证 Windows 连接 iPhone、固定位置、合成路线回放、停止清除与故障恢复。完整图形界面尚未接入。
 
@@ -13,7 +15,7 @@
 ## Windows 首次使用
 
 1. 下载测试 ZIP，**完整解压**到普通文件夹。双击「启动验证工具.cmd」，不要在压缩包预览中运行。
-2. 通过数据线连接 iPhone，解锁并在手机上信任这台电脑。Windows 需能正常识别手机；缺少 Apple 设备支持时，通过 Apple 官方的 Apple Devices / iTunes 获取所需组件。安装后先确认系统能够识别设备。
+2. 在 Microsoft Store 安装并打开 Apple Devices（Apple 设备）。通过数据线连接 iPhone，解锁并在手机上信任这台电脑，**先确认 Apple Devices 的侧栏能够看到手机**，再进行工具测试。只有充电或文件资源管理器能看到照片，不足以确认开发连接已经就绪。
 3. 在手机开启开发者模式。若开发服务不可用，选择 `8 准备开发组件`，输入 `PREPARE` 后工具会下载并挂载开发镜像；可能耗时数分钟，不会开启定位。如果仍失败，保留错误码并导出报告。
 4. 选择 `1 检查 USB 设备`，再选择 `2 建立开发连接`。连接可能需要等待，并要求手机保持解锁。
 5. 在 iPhone 打开配套「定位诊断」App，开始记录并保持前台。未安装时，可以先观察地图，但不能据此确认系统速度有效。
@@ -55,4 +57,4 @@ python3 package.py --commit local
 
 GitHub Actions 同时运行 Mac 与 Windows 的离线检查，在 Windows 原生构建 ZIP。包内保留构建清单、依赖许可与校验和。自动构建成功不代表 Windows USB 真机测试通过。
 
-参考：[go-ios](https://github.com/danielpaulus/go-ios)、[Apple Windows 设备识别帮助](https://support.apple.com/118046)。
+参考：[go-ios](https://github.com/danielpaulus/go-ios)、[Apple Windows 设备识别帮助](https://support.apple.com/zh-cn/108643)。

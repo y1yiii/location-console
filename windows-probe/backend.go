@@ -25,10 +25,11 @@ type Device struct {
 }
 
 type Event struct {
-	Type    string        `json:"type"`
-	Code    string        `json:"code,omitempty"`
-	Devices []Device      `json:"devices,omitempty"`
-	Stats   PlaybackStats `json:"stats,omitempty"`
+	Type      string         `json:"type"`
+	Code      string         `json:"code,omitempty"`
+	Devices   []Device       `json:"devices,omitempty"`
+	Stats     PlaybackStats  `json:"stats,omitempty"`
+	Discovery *DiscoveryInfo `json:"discovery,omitempty"`
 }
 
 type Request struct {
@@ -47,10 +48,11 @@ func errorCode(err error) string {
 		tokens []string
 		code   string
 	}{
-		{[]string{"password", "locked", "trust", "pairing", "pair record"}, "unlock_or_trust"},
+		{[]string{"password", "locked", "trust", "pairing", "pair record", "pairrecord", "invalidhostid"}, "unlock_or_trust"},
 		{[]string{"developer", "instruments", "dtservicehub", "image"}, "developer_service_unavailable"},
 		{[]string{"version_unsupported"}, "ios_version_unsupported"},
 		{[]string{"deadline", "timeout", "timed out"}, "device_timeout"},
+		{[]string{"eof", "connection reset", "broken pipe"}, "device_disconnected"},
 		{[]string{"no ios devices", "not found", "no such file", "refused", "usbmux", "connectex"}, "device_connection_unavailable"},
 	} {
 		for _, token := range entry.tokens {
@@ -86,33 +88,6 @@ func (l *dvtLocation) Close() {
 		l.service.Close()
 		l.closed = true
 	}
-}
-
-func scanDevices() ([]Device, error) {
-	list, err := ios.ListDevices()
-	if err != nil {
-		return nil, err
-	}
-	devices := []Device{}
-	seen := map[string]bool{}
-	for _, d := range list.DeviceList {
-		id := d.Properties.SerialNumber
-		if d.ConnectionTypeLabel() != "USB" || seen[id] {
-			continue
-		}
-		seen[id] = true
-		// Query values only after the explicit discovery action. Values never
-		// leave the worker except for model, version and the internal ID.
-		values, err := ios.GetValues(d)
-		if err != nil {
-			return nil, err
-		}
-		if values.Value.DeviceClass != "iPhone" {
-			continue
-		}
-		devices = append(devices, Device{ID: id, Model: values.Value.ProductType, Version: values.Value.ProductVersion})
-	}
-	return devices, nil
 }
 
 func openLocation(ctx context.Context, id, root string) (Location, func(), error) {
@@ -187,12 +162,12 @@ func runWorker(mode, id, root string) int {
 	var emitMu sync.Mutex
 	emit := func(e Event) { emitMu.Lock(); defer emitMu.Unlock(); _ = encoder.Encode(e) }
 	if mode == "scan" {
-		devices, err := scanDevices()
+		devices, diagnostic, err := scanDevices()
 		if err != nil {
-			emit(Event{Type: "error", Code: errorCode(err)})
+			emit(Event{Type: "error", Code: errorCode(err), Discovery: diagnostic})
 			return 1
 		}
-		emit(Event{Type: "devices", Devices: devices})
+		emit(Event{Type: "devices", Devices: devices, Discovery: diagnostic})
 		return 0
 	}
 	if mode == "prepare-image" {

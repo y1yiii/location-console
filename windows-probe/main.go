@@ -44,6 +44,16 @@ func message(code string) string {
 		return "第一轮工具仅尝试 iOS 17.5 及以上版本的 USB 用户态连接。"
 	case "device_connection_unavailable":
 		return "设备连接不可用：检查数据线、手机信任和 Apple 设备支持组件。"
+	case "no_usb_device":
+		return "Apple 设备服务没有列出 USB 手机。请先安装并打开 Apple Devices，确认它能识别 iPhone，再重新插线检查。"
+	case "device_info_unavailable":
+		return "已经发现 USB 设备，但无法读取手机信息。请解锁手机、确认信任，并检查 Apple Devices 是否能识别。"
+	case "unknown_device_transport":
+		return "发现设备，但连接类型未能确认；请导出报告，不会自动改用无线连接。"
+	case "no_compatible_iphone":
+		return "已完成设备检查，但没有确认可用的 USB iPhone；请导出报告查看读取阶段。"
+	case "device_disconnected":
+		return "读取设备时连接被关闭。请保持手机解锁，重新插线并确认信任后重试。"
 	case "device_timeout":
 		return "设备操作超时；若曾发送定位，请保留恢复记录并使用停止清除。"
 	case "operation_interrupted":
@@ -61,10 +71,27 @@ func safeLabel(value, pattern string) string {
 }
 
 func (a *app) record(event Event) {
+	if d := event.Discovery; d != nil {
+		result := "enumerated"
+		if !d.Enumerated {
+			result = "enumeration_failed"
+		}
+		if d.InfoFailures > 0 {
+			result = "device_info_failed"
+		}
+		a.report.Records = append(a.report.Records, Record{At: time.Now().UTC(), Action: "discovery", Result: result, Code: event.Code, Discovery: d})
+	}
 	switch event.Type {
 	case "error":
-		a.status = "状态未确认"
-		a.report.add("device", "error", event.Code, &event.Stats)
+		a.status = "设备检查未通过"
+		if a.pending != nil {
+			a.status = "定位状态未确认"
+		}
+		var stats *PlaybackStats
+		if event.Stats.Samples > 0 {
+			stats = &event.Stats
+		}
+		a.report.add("device", "error", event.Code, stats)
 	case "accepted":
 		a.status = "请求已接受；手机效果需另行观察"
 		a.report.add("location", "accepted", "", nil)
@@ -93,6 +120,13 @@ func (a *app) line(prompt string) (string, error) {
 }
 
 func (a *app) discover(ctx context.Context) ([]Device, error) {
+	a.report.DeviceCount = nil // A failed check is unknown, not zero attached phones.
+	a.report.HostSupport = hostSupport()
+	if a.report.HostSupport.AppleService == "not_installed" {
+		fmt.Println("未找到 Apple Mobile Device Service。请先安装 Apple Devices 并确认能看到手机。")
+	} else if a.report.HostSupport.AppleService == "stopped" {
+		fmt.Println("Apple Mobile Device Service 当前未运行。请打开 Apple Devices，并确认能看到手机。")
+	}
 	c, err := startWorker("scan", "", a.root)
 	if err != nil {
 		return nil, err
@@ -102,8 +136,14 @@ func (a *app) discover(ctx context.Context) ([]Device, error) {
 	if err != nil {
 		return nil, err
 	}
-	a.report.DeviceCount = len(event.Devices)
-	a.report.add("discovery", "completed", "", nil)
+	count := len(event.Devices)
+	a.report.DeviceCount = &count
+	if d := event.Discovery; d != nil {
+		fmt.Printf("设备检查：服务条目 %d，USB %d，无线 %d，信息读取失败 %d，可用 iPhone %d。\n", d.RawEntries, d.USBEntries, d.NetworkEntries, d.InfoFailures, d.ReadyIPhones)
+		if len(event.Devices) == 0 {
+			return nil, errors.New(discoveryProblem(d))
+		}
+	}
 	return event.Devices, nil
 }
 

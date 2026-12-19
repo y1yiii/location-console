@@ -17,3 +17,7 @@ func hostVersion() string {
 	}
 	return "unknown"
 }
+
+func hostSupport() *HostSupport {
+	return &HostSupport{AppleService: "not_applicable", USBMuxBridge: "not_applicable"}
+}
