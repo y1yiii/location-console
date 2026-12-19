@@ -16,7 +16,8 @@ from zipfile import ZIP_DEFLATED, ZipFile
 
 ROOT = Path(__file__).resolve().parents[1]
 TOP = ["README.md", "DESIGN.md", "LICENSE", "VERSION", "CHANGELOG.md", "build.sh", "Icon.swift", "使用说明.md", ".gitignore"]
-TREES = ["Sources/*.swift", "Resources/Info.plist", "Resources/AppIconSource.png", "Resources/Fonts/*", "docs/*.md", "scripts/package_release.py", "Tests/*.swift", "Tests/*.py", ".github/ISSUE_TEMPLATE/*.yml"]
+TREES = ["Sources/*.swift", "Resources/Info.plist", "Resources/AppIconSource.png", "Resources/Fonts/*", "docs/*.md", "scripts/package_release.py", "Tests/*.swift", "Tests/*.py", ".github/ISSUE_TEMPLATE/*.yml",
+         "windows-probe/*.go", "windows-probe/go.mod", "windows-probe/go.sum", "windows-probe/*.py", "windows-probe/*.md", ".github/workflows/windows-probe.yml"]
 COMPANION = [
     "iPhone-定位诊断/LocationProbe.swift", "iPhone-定位诊断/Info.plist", "iPhone-定位诊断/安装说明.md",
     "iPhone-定位诊断/LocationProbe.xcodeproj/project.pbxproj",

@@ -1,5 +1,7 @@
 # Bifrost
 
+Windows 适配正在开发，第一阶段是独立的[设备验证工具](windows-probe/README.md)，可在 Windows 上运行测试包并导出报告。完整图形客户端尚未发布；协作方式与阶段目标见 [Windows 开发计划](docs/WINDOWS-PLAN.md)。
+
 通过 Mac 的 Xcode 开发服务，为 USB 连接的 iPhone 设置固定位置或播放 GPX 路线。
 
 **提供编译好的 Mac 软件包。需要兼容的完整 Xcode；无需自行编译，也无需 Python 或 Codex。**

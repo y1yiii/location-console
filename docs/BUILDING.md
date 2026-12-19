@@ -1,5 +1,7 @@
 # 源码构建（维护者）
 
+本文描述现有 Mac 应用。独立的 Windows 设备验证工具使用 Go 构建，见 [windows-probe/README.md](../windows-probe/README.md)；Windows 测试包由对应 GitHub 工作流生成，不要求测试者安装开发环境。
+
 普通用户请下载 Releases 的编译包，按 [INSTALL.md](INSTALL.md) 使用。
 
 ## 依赖
