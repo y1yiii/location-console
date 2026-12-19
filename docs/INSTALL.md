@@ -2,7 +2,7 @@
 
 ## 1. 下载正确的软件包
 
-在仓库的 Releases 页面下载 `LocationConsole-v版本-macOS-arm64.zip`。解压后将整个「定位控制台.app」放到「应用程序」，不要只取出其中的可执行文件。
+新版软件包为 `Bifrost-v版本-macOS-arm64.zip`；改名前的 Releases 附件仍沿用 LocationConsole 文件名。解压后将整个「Bifrost.app」放到「应用程序」，不要只取出其中的可执行文件。
 
 当前包面向 Apple Silicon Mac，需要兼容的完整 Xcode。Windows、Android 和 Intel Mac 不在此二进制的支持范围内。完整兼容状态见 [COMPATIBILITY.md](COMPATIBILITY.md)。
 
@@ -10,11 +10,11 @@
 
 1. 从 [Apple 官方渠道](https://developer.apple.com/xcode/)获取完整 Xcode。
 2. 由你本人打开 Xcode，按其提示完成许可、所需平台和组件安装。不要把 Apple 账号密码或验证码提供给他人。
-3. Xcode 可关闭；定位控制台调用其设备工具。Xcode 及相关组件应保留在 Mac 上。
+3. Xcode 可关闭；Bifrost 调用其设备工具。Xcode 及相关组件应保留在 Mac 上。
 
 软件会查找 `/Applications/Xcode.app`，也会检查常见应用目录中的其他 Xcode。使用非默认位置时，可在软件的「环境检查」选择自己的 Xcode。
 
-## 3. 打开定位控制台
+## 3. 打开 Bifrost
 
 首次会显示「环境检查」。点击「检查环境与设备」，逐项查看：
 
@@ -41,7 +41,7 @@
 2. 在 iPhone 上确认信任这台 Mac。
 3. 在「设置 → 隐私与安全性 → 开发者模式」启用，按提示重启并再次确认。
 4. 如果没有开发者模式入口，先用 Xcode 的设备窗口选择这台手机，完成开发准备，再查看设置。不同 Xcode 版本的设备窗口名称可能不同。
-5. 回到定位控制台刷新设备，选择这台 iPhone。
+5. 回到 Bifrost 刷新设备，选择这台 iPhone。
 
 [Apple 开发者模式说明](https://developer.apple.com/documentation/xcode/enabling-developer-mode-on-a-device)
 

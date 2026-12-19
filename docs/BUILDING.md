@@ -5,7 +5,7 @@
 ## 依赖
 
 - Apple Silicon Mac，完整 Xcode 和 macOS SDK。
-- SwiftUI、AppKit、Foundation、CryptoKit，均来自系统 / Xcode，没有第三方 Swift 包。
+- SwiftUI、AppKit、Foundation、CryptoKit、IOKit，均来自系统 / Xcode，没有第三方 Swift 包。
 - 发布打包脚本使用 Python 3 标准库和 macOS 自带的 codesign。
 
 ## 编译
@@ -15,7 +15,7 @@ chmod +x build.sh
 ./build.sh
 ```
 
-默认输出 `.build/app/定位控制台.app`。需要其他输出目录时传第一个参数：
+默认输出 `.build/app/Bifrost.app`。需要其他输出目录时传第一个参数：
 
 ```sh
 ./build.sh ./dist/local
@@ -34,7 +34,7 @@ python3 scripts/package_release.py
 脚本会编译、临时签名，并在 `dist/` 生成下载包、源码包、SHA-256、发布说明和发布清单。也可指定已经构建的软件：
 
 ```sh
-python3 scripts/package_release.py --app ./dist/local/定位控制台.app
+python3 scripts/package_release.py --app ./dist/local/Bifrost.app
 ```
 
 完整参数用 `python3 scripts/package_release.py --help` 查看。打包脚本不会启动应用、操纵手机、运行回放或进行首次安装体验。
@@ -42,3 +42,11 @@ python3 scripts/package_release.py --app ./dist/local/定位控制台.app
 ## iPhone 配套项目
 
 `iPhone-定位诊断/` 独立构建，需要使用者自己的开发团队签名。仓库中不保存个人 Team、证书或设备配置。它是可选的诊断工具，Mac 核心功能不依赖安装它。
+
+## 隔离界面与模型检查
+
+```sh
+python3 Tests/run_ui_checks.py
+```
+
+该脚本从当前仓库寻找源码，输出到 `.build/ui-checks/`。它使用临时示例路线检查改名持久化、配速联动和会话限制，导出紧凑／默认窗口状态及普通／减少动态效果的进度分帧；不会向手机发送定位命令，并核对现有路线库文件未被修改。输出是应用视图导出，不代替实际设备定位或运行帧率测试。

@@ -28,7 +28,7 @@ struct ConsoleError: LocalizedError {
 }
 
 struct Route: Codable {
-    let name: String
+    private(set) var name: String
     let points: [Point]
     let cumulative: [Double]
     var distance: Double { cumulative.last ?? 0 }
@@ -69,6 +69,13 @@ struct Route: Codable {
         self.name = name.isEmpty ? "已保存路线" : name
         points = cleaned
         cumulative = sums
+    }
+
+    // A library display name never changes the validated track or timing data.
+    func renamed(to name:String)->Route {
+        var copy=self
+        copy.name=name
+        return copy
     }
 
     private enum CodingKeys: String, CodingKey { case name, points }

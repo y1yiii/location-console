@@ -33,10 +33,13 @@ struct Simulation: Codable {
     @Published var phones: [Phone] = []
     @Published var selectedID = ""
     @Published var busy = false
+    @Published var isStartingSimulation = false
+    @Published var isClearingSimulation = false
     @Published var isRefreshing = false
     @Published var isCheckingEnvironment = false
     @Published var environmentReport: SetupReport?
     @Published var deviceSnapshotFresh = false
+    @Published private(set) var isUpdatingDeviceStatus = false
     @Published var refreshCooldown = false
     @Published var operation = ""
     @Published var error: String?
@@ -44,11 +47,14 @@ struct Simulation: Codable {
     @Published var route: Route?
     @Published var savedRoutes: [SavedRoute] = []
     @Published var selectedRouteID: UUID?
-    @Published var durationText = ""
+    @Published var paceDraft:String?
+    @Published var durationText = "" { didSet { paceDraft=nil } }
     @Published var latitude = ""
     @Published var longitude = ""
     @Published var simulation: Simulation?
     @Published var uncertain = false
+    @Published var showRouteCompletion = false
+    @Published var routeCompletionMessage = ""
     @Published var logs: [String] = []
     @Published var xcodePath: String {
         didSet {
@@ -59,17 +65,24 @@ struct Simulation: Codable {
     private var keepAwake: Process?
     private var refreshTask: Task<CommandResult, Error>?
     private var environmentTask: Task<SetupReport, Error>?
-    private let stateURL = DeviceService.support.appendingPathComponent("session.json")
-    private let logURL = DeviceService.support.appendingPathComponent("console.log")
-    private let routeStore = RouteLibraryStore()
+    private var routeCompletionTask: Task<Void, Never>?
+    private let stateURL:URL
+    private let logURL:URL
+    private let routeStore:RouteLibraryStore
     private var library = RouteLibraryDocument()
     private var libraryReady = false
 
     var selectedPhone: Phone? { phones.first { $0.id == selectedID } }
+    var isPreparingRoute:Bool { isStartingSimulation && simulation?.kind == "route" }
+    var deviceConnectionConfirmed: Bool { deviceSnapshotFresh && selectedPhone?.connected == true }
+    var deviceConnectionLabel: String {
+        guard deviceSnapshotFresh else { return "状态待刷新" }
+        return selectedPhone?.stateLabel ?? "未连接设备"
+    }
     var phoneReady: Bool { deviceSnapshotFresh && selectedPhone?.available == true && selectedPhone?.paired == true && selectedPhone?.developerModeEnabled == true }
     var canStart: Bool { !busy && simulation == nil && phoneReady && environmentReport?.xcodePath == xcodePath && environmentReport?.supportsCoordinates == true }
     var canStartRoute: Bool { canStart && environmentReport?.supportsRoutes == true }
-    var canRefresh: Bool { !busy && !refreshCooldown }
+    var canRefresh: Bool { !busy && !refreshCooldown && !isUpdatingDeviceStatus }
     var duration: Double? { try? parseDuration(durationText) }
     var speed: Double? { guard let route, let duration else { return nil }; return route.distance / duration * 3.6 }
     var paceSecondsPerKM: Double? { guard let route, let duration else { return nil }; return duration / route.distance * 1000 }
@@ -82,6 +95,9 @@ struct Simulation: Codable {
     }
 
     private init() {
+        stateURL=DeviceService.support.appendingPathComponent("session.json")
+        logURL=DeviceService.support.appendingPathComponent("console.log")
+        routeStore=RouteLibraryStore()
         xcodePath = DeviceService.discoverXcode(preferred: UserDefaults.standard.string(forKey: "xcodePath"))
         if !UserDefaults.standard.bool(forKey: "setupPageShown") {
             page = .setup
@@ -100,6 +116,10 @@ struct Simulation: Codable {
                 logs = text.components(separatedBy: "\n\n").filter { !$0.isEmpty }.suffix(150).map { $0 }
             }
         } catch { self.error = error.localizedDescription }
+        restoreLibrary()
+    }
+
+    private func restoreLibrary() {
         do {
             library = try routeStore.load()
             libraryReady = true
@@ -114,6 +134,19 @@ struct Simulation: Codable {
             self.error = "无法完整恢复路线库，原有文件已保留。\n\(error.localizedDescription)"
         }
     }
+
+    #if UI_INTEGRATION_TESTING
+    // Compiled only into the isolated verification app; production always uses the original data directory.
+    init(testDirectory:URL) {
+        stateURL=testDirectory.appendingPathComponent("session.json")
+        logURL=testDirectory.appendingPathComponent("console.log")
+        routeStore=RouteLibraryStore(root:testDirectory)
+        xcodePath="/Applications/Xcode.app"
+        page = .route
+        try! FileManager.default.createDirectory(at:testDirectory,withIntermediateDirectories:true)
+        restoreLibrary()
+    }
+    #endif
 
     func addLog(_ text: String) {
         let formatter = DateFormatter()
@@ -158,9 +191,9 @@ struct Simulation: Codable {
 
     func exportEnvironmentReport() {
         let panel = NSSavePanel()
-        panel.nameFieldStringValue = "定位控制台环境报告.txt"
+        panel.nameFieldStringValue = "\(AppIdentity.name)环境报告.txt"
         guard panel.runModal() == .OK, let url = panel.url else { return }
-        var text = "定位控制台 \(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "") 环境报告\n"
+        var text = "\(AppIdentity.name) \(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "") 环境报告\n"
         if let report = environmentReport {
             text += "检查时间：\(ISO8601DateFormatter().string(from: report.checkedAt))\n"
             for check in report.checks { text += "\n[\(check.status == .passed ? "通过" : "待处理")] \(check.title)\n\(check.detail)\n" }
@@ -194,7 +227,7 @@ struct Simulation: Codable {
             let connected = phones.filter(\.available).count
             addLog("刷新设备：\(connected) 台可连接，\(phones.count) 台已知 iPhone。")
             if simulation == nil {
-                notice = phoneReady && environmentReport?.supportsRoutes == true ? "环境和设备已就绪。请选择定位方式。" : "请在「环境检查」查看本机环境和手机开发准备。"
+                notice = phoneReady && environmentReport?.supportsRoutes == true ? "环境与开发准备已完成。请选择定位方式。" : "请在「环境检查」查看本机环境和手机开发准备。"
             }
         } catch is CancellationError {
             notice = "已取消设备读取。原有设备列表保留，稍后可再次刷新。"
@@ -206,6 +239,38 @@ struct Simulation: Codable {
         guard isRefreshing else { return }
         operation = "正在取消设备读取"
         refreshTask?.cancel()
+    }
+
+    func monitorDeviceStatus() async {
+        while !Task.isCancelled {
+            do { try await Task.sleep(nanoseconds: 5_000_000_000) }
+            catch { return }
+            await updateDeviceStatus()
+        }
+    }
+
+    func updateDeviceStatus() async {
+        guard !busy, !refreshCooldown, !isUpdatingDeviceStatus,
+              environmentReport?.xcodePath == xcodePath,
+              environmentReport?.passed("xcode") == true else { return }
+        isUpdatingDeviceStatus = true
+        defer { isUpdatingDeviceStatus = false }
+        let xcode = xcodePath
+        do {
+            let result = try await DeviceService.run(["list", "devices"], xcode: xcode, timeout: 8)
+            try Task.checkCancellation()
+            guard xcodePath == xcode else { return }
+            let latest = try DeviceService.phones(from: result.data)
+            phones = latest
+            deviceSnapshotFresh = true
+        } catch is CancellationError {
+            return
+        } catch {
+            guard xcodePath == xcode else { return }
+            // Keep the paired device list, but never present a failed or stale
+            // status read as confirmation of an active connection.
+            deviceSnapshotFresh = false
+        }
     }
 
     func importGPX() {
@@ -222,10 +287,11 @@ struct Simulation: Codable {
             library = try routeStore.adding(imported, to: library)
             savedRoutes = library.routes
             selectedRouteID = library.selectedID
-            route = imported
+            let displayName=library.routes.first(where:{$0.id == library.selectedID})?.name ?? imported.name
+            route = imported.renamed(to:displayName)
             durationText = imported.defaultDurationText
             page = .route; error = nil
-            addLog("已保存到路线库：\(imported.name)，\(String(format: "%.1f", imported.distance)) 米；默认耗时 \(durationText)。")
+            addLog("已保存到路线库：\(displayName)，\(String(format: "%.1f", imported.distance)) 米；默认耗时 \(durationText)。")
         } catch { fail(error) }
     }
 
@@ -245,6 +311,20 @@ struct Simulation: Codable {
             error = nil
             addLog("已选用保存的路线：\(entry.name)，默认耗时 \(durationText)。")
         } catch { fail(error) }
+    }
+
+    func renameRoute(_ id:UUID,to name:String)throws {
+        guard !busy,simulation == nil else {throw ConsoleError("请在当前操作和回放结束后重命名路线。")}
+        guard libraryReady else {throw ConsoleError("路线库尚未成功读取，请先处理路线库错误。")}
+        let updated=try routeStore.renaming(id,to:name,in:library)
+        guard let entry=updated.routes.first(where:{$0.id == id}) else {return}
+        let previous=library.routes.first(where:{$0.id == id})?.name
+        library=updated
+        savedRoutes=updated.routes
+        if selectedRouteID == id {route=route?.renamed(to:entry.name)}
+        // Do not reset durationText or paceDraft when only the name changes.
+        error=nil
+        if previous != entry.name {addLog("已重命名路线：\(previous ?? "") → \(entry.name)。")}
     }
 
     func deleteRoute(_ id: UUID) {
@@ -319,8 +399,8 @@ struct Simulation: Codable {
     }
 
     private func start(_ session: Simulation, arguments: [String]) async {
-        busy = true; operation = "正在向 iPhone 发送模拟请求"; error = nil
-        defer { busy = false; operation = "" }
+        busy = true; isStartingSimulation = true; operation = "正在向 iPhone 发送模拟请求"; error = nil
+        defer { busy = false; isStartingSimulation = false; operation = "" }
         do {
             // Save before dispatch: an interrupted command can still change phone state.
             _ = try DeviceService.developerDirectory(xcodePath)
@@ -329,6 +409,7 @@ struct Simulation: Codable {
             addLog("发送\(session.kind == "route" ? "路线回放" : "固定定位")请求：\(session.title)，设备 \(session.deviceName)。")
             let result = try await DeviceService.run(arguments, xcode: xcodePath, timeout: 40)
             uncertain = false
+            scheduleRouteCompletion(for: session)
             notice = session.kind == "route" ? "回放请求已接受。按计划播放一次，预计到达后保持终点。" : "固定定位请求已接受。请在手机地图确认蓝点位置。"
             addLog("Xcode 已接受请求。\n\(result.output)")
         } catch { fail(error); notice = "启动状态未确认。请停止并清除，再在手机上核对。" }
@@ -339,17 +420,47 @@ struct Simulation: Codable {
         guard let deviceID = simulation?.deviceID ?? selectedPhone?.id else {
             error = "请先连接并选择一台 iPhone。"; return false
         }
-        busy = true; operation = "正在清除模拟定位"; error = nil
-        defer { busy = false; operation = "" }
+        busy = true; isClearingSimulation = true; operation = "正在清除模拟定位"; error = nil
+        defer { busy = false; isClearingSimulation = false; operation = "" }
         do {
             let result = try await DeviceService.run(["device", "simulate", "location", "clear", "--device", deviceID], xcode: xcodePath, timeout: 25)
             if FileManager.default.fileExists(atPath: stateURL.path) { try FileManager.default.removeItem(at: stateURL) }
             if let path = simulation?.routePath { try? FileManager.default.removeItem(atPath: path) }
+            routeCompletionTask?.cancel(); routeCompletionTask = nil
+            showRouteCompletion = false
             simulation = nil; uncertain = false; allowSleep()
             notice = "清除命令已成功返回。请在手机地图点「当前位置」，确认蓝点恢复；如仍残留，可重启 iPhone。"
             addLog("清除命令成功返回；真实位置恢复情况需在手机确认。\n\(result.output)")
             return true
         } catch { fail(error); return false }
+    }
+
+    private func scheduleRouteCompletion(for session: Simulation) {
+        routeCompletionTask?.cancel()
+        routeCompletionTask = nil
+        showRouteCompletion = false
+        guard session.kind == "route", let duration = session.duration, duration > 0 else { return }
+        // Keep completion monitoring in the model so changing pages or hiding
+        // the window does not suppress the reminder. Restored, uncertain
+        // sessions do not start this monitor.
+        routeCompletionTask = Task { @MainActor [weak self] in
+            while !Task.isCancelled {
+                guard let self, let current = self.simulation,
+                      current.started == session.started,
+                      current.deviceID == session.deviceID, !self.uncertain else { return }
+                if !self.busy && Date().timeIntervalSince(session.started) >= duration {
+                    self.routeCompletionMessage = "「\(session.title)」的计划耗时已结束，进度为 100%。请在手机确认是否已到达终点；结束记录后，点击「停止并清除」恢复真实定位。"
+                    self.notice = "路线回放已完成（按计划）。请在手机确认终点，使用完毕后停止并清除。"
+                    self.addLog("路线计划进度达到 100%：\(session.title)。已提醒核对终点；模拟会话尚未清除。")
+                    self.showRouteCompletion = true
+                    NSSound(named: "Glass")?.play()
+                    if !NSApp.isActive { NSApp.requestUserAttention(.informationalRequest) }
+                    return
+                }
+                do { try await Task.sleep(nanoseconds: 500_000_000) }
+                catch { return }
+            }
+        }
     }
 
     private func fail(_ error: Error) {
@@ -368,7 +479,7 @@ struct Simulation: Codable {
 
     func exportLogs() {
         let panel = NSSavePanel()
-        panel.nameFieldStringValue = "定位控制台日志.txt"
+        panel.nameFieldStringValue = "\(AppIdentity.name)日志.txt"
         guard panel.runModal() == .OK, let url = panel.url else { return }
         do { try logs.joined(separator: "\n\n").write(to: url, atomically: true, encoding: .utf8) }
         catch { fail(error) }

@@ -15,8 +15,8 @@ from pathlib import Path
 from zipfile import ZIP_DEFLATED, ZipFile
 
 ROOT = Path(__file__).resolve().parents[1]
-TOP = ["README.md", "LICENSE", "VERSION", "CHANGELOG.md", "build.sh", "Icon.swift", "使用说明.md", ".gitignore"]
-TREES = ["Sources/*.swift", "Resources/Info.plist", "docs/*.md", "scripts/package_release.py", ".github/ISSUE_TEMPLATE/*.yml"]
+TOP = ["README.md", "DESIGN.md", "LICENSE", "VERSION", "CHANGELOG.md", "build.sh", "Icon.swift", "使用说明.md", ".gitignore"]
+TREES = ["Sources/*.swift", "Resources/Info.plist", "Resources/AppIconSource.png", "Resources/Fonts/*", "docs/*.md", "scripts/package_release.py", "Tests/*.swift", "Tests/*.py", ".github/ISSUE_TEMPLATE/*.yml"]
 COMPANION = [
     "iPhone-定位诊断/LocationProbe.swift", "iPhone-定位诊断/Info.plist", "iPhone-定位诊断/安装说明.md",
     "iPhone-定位诊断/LocationProbe.xcodeproj/project.pbxproj",
@@ -68,19 +68,26 @@ def main() -> None:
         raise RuntimeError("源码导出目录已存在或不安全，请指定新的目录。")
     files = public_files()
     output.mkdir(parents=True, exist_ok=True)
-    prefix = f"LocationConsole-v{version}"
+    prefix = f"Bifrost-v{version}"
     app_zip = output / f"{prefix}-macOS-arm64.zip"
     source_zip = output / f"{prefix}-source.zip"
     with tempfile.TemporaryDirectory(prefix="LocationConsole-release-") as temp_name:
         temp = Path(temp_name)
-        app = args.app.resolve() if args.app else temp / "build" / "定位控制台.app"
+        app = args.app.resolve() if args.app else temp / "build" / "Bifrost.app"
         if not args.app:
             run("/bin/zsh", str(ROOT / "build.sh"), str(app.parent))
-        required = [app / "Contents/Info.plist", app / "Contents/MacOS/LocationConsole", app / "Contents/Resources/AppIcon.icns", app / "Contents/Resources/LICENSE"]
+        required = [app / "Contents/Info.plist", app / "Contents/MacOS/Bifrost", app / "Contents/Resources/LICENSE"]
+        required.extend(app / "Contents/Resources/Fonts" / name for name in ["LXGWWenKaiLite-Light.ttf", "JosefinSans.ttf", "WenKai-OFL.txt", "JosefinSans-OFL.txt"])
         if not all(path.is_file() for path in required):
             raise RuntimeError("应用结构不完整，请重新构建。")
         with required[0].open("rb") as handle:
             info = plistlib.load(handle)
+        icon_name = info.get("CFBundleIconFile", "AppIcon")
+        if not isinstance(icon_name, str) or Path(icon_name).name != icon_name:
+            raise RuntimeError("应用图标文件名无效，请重新构建。")
+        icon_file = icon_name if icon_name.endswith(".icns") else icon_name + ".icns"
+        if not (app / "Contents/Resources" / icon_file).is_file():
+            raise RuntimeError("应用图标缺失，请重新构建。")
         if info.get("CFBundleShortVersionString") != version.split("-", 1)[0] or info.get("CFBundleIdentifier") != "org.localdiagnostics.LocationConsole":
             raise RuntimeError("应用版本或 Bundle ID 与发布目标不一致。")
         run("/usr/bin/codesign", "--verify", "--deep", "--strict", str(app))
@@ -88,11 +95,11 @@ def main() -> None:
         signature = "ad-hoc" if "Signature=adhoc" in signature_info.stderr else "other-signature"
         bundle = temp / "download"
         bundle.mkdir()
-        shutil.copytree(app, bundle / "定位控制台.app")
+        shutil.copytree(app, bundle / "Bifrost.app")
         shutil.copy2(ROOT / "LICENSE", bundle / "LICENSE")
         quickstart = (
-            f"# 定位控制台 v{version}\n\n"
-            "1. 将整个「定位控制台.app」放入「应用程序」。\n"
+            f"# Bifrost v{version}\n\n"
+            "1. 将整个「Bifrost.app」放入「应用程序」。\n"
             "2. 安装并打开完整 Xcode，完成其许可和组件准备。\n"
             "3. 打开软件，在「环境检查」检查 Xcode 与接口。\n"
             "4. USB 连接 iPhone，解锁、信任 Mac、开启开发者模式，刷新设备。\n"
@@ -114,7 +121,7 @@ def main() -> None:
                     archive.write(path, path.relative_to(bundle))
         with ZipFile(source_zip, "w", ZIP_DEFLATED) as archive:
             for path in files:
-                archive.write(path, Path("location-console") / path.relative_to(ROOT))
+                archive.write(path, Path("bifrost") / path.relative_to(ROOT))
         if repository:
             repository.mkdir(parents=True)
             for path in files:
@@ -133,12 +140,12 @@ def main() -> None:
         }
         (output / "release-manifest.json").write_text(json.dumps(manifest, ensure_ascii=False, indent=2) + "\n")
         (output / "RELEASE_NOTES.md").write_text(
-            f"# 定位控制台 v{version}\n\n"
+            f"# Bifrost v{version}\n\n"
             "GitHub 预发布版，面向 Apple Silicon Mac 通过 USB 控制 iPhone。\n\n"
             "## 本次更新\n\n"
             "- 首次环境检查与 Xcode 自动发现。\n- Xcode 初始化、固定定位、路线回放、清除接口检查。\n"
             "- 手机配对与开发者模式准备提示。\n- 可导出不含设备标识、设备名称和路线坐标的环境报告。\n"
-            "- 保留多路线保存/选用/删除和几分几秒的配速显示。\n\n"
+            "- 保留多路线保存/选用/删除，时长和配速支持双向输入。\n\n"
             f"普通用户下载 `{app_zip.name}`；源码快照为 `{source_zip.name}`。\n\n"
             "## 运行条件与发布状态\n\n"
             "需要兼容的完整 Xcode、已配对并开启开发者模式的 iPhone。应用最低加载版本不等于 Xcode 的系统要求。\n\n"

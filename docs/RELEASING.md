@@ -16,8 +16,8 @@ python3 scripts/package_release.py --repository ./dist/location-console
 
 输出包括：
 
-- `LocationConsole-v版本-macOS-arm64.zip`：普通用户下载，包含应用、快速开始和许可证。
-- `LocationConsole-v版本-source.zip`：按允许列表生成的源码快照。
+- `Bifrost-v版本-macOS-arm64.zip`：普通用户下载，包含应用、快速开始和许可证。
+- `Bifrost-v版本-source.zip`：按允许列表生成的源码快照。
 - `SHA256SUMS.txt`：上述两个压缩包的校验和。
 - `release-manifest.json`：版本、构架、签名信息和未进行的验证范围。
 - `RELEASE_NOTES.md`：可用于 GitHub Release 的说明。

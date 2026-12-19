@@ -1,5 +1,6 @@
 import Foundation
 import Darwin
+import IOKit
 
 struct Phone: Identifiable, Hashable {
     let id: String
@@ -7,13 +8,31 @@ struct Phone: Identifiable, Hashable {
     let model: String
     let version: String
     let connection: String
+    let transport: String
+    let usbConnected: Bool
     let developerMode: String
     let paired: Bool
     var developerModeEnabled: Bool { developerMode == "已开启" }
-    // CoreDevice's "disconnected" means discoverable but without an active
-    // developer tunnel; devicectl presents it as "available (paired)".
-    var available: Bool { ["connected", "available", "disconnected"].contains(connection.lowercased()) }
-    var stateLabel: String { available ? "可连接" : (connection == "connecting" ? "正在连接" : "未连接") }
+    var usesWiredTransport: Bool { ["wired", "usb"].contains(transport.lowercased()) }
+    var developerChannelConnected: Bool { connection.lowercased() == "connected" }
+    // A USB-attached phone can have no developer tunnel until the first
+    // command. Conversely, an old wired transport record is not USB presence.
+    var available: Bool { usbConnected || (!usesWiredTransport && ["connected", "available", "disconnected"].contains(connection.lowercased())) }
+    var connected: Bool { usbConnected || (!usesWiredTransport && developerChannelConnected) }
+    var stateLabel: String {
+        if usbConnected { return "USB 已连接" }
+        if usesWiredTransport { return paired ? "已配对 · 未连接" : "未连接" }
+        switch connection.lowercased() {
+        case "connected":
+            if transport.lowercased().contains("network") { return "无线已连接" }
+            return "开发通道已连接"
+        case "connecting": return "正在连接"
+        case "available": return "可发现"
+        case "disconnected": return paired ? "已配对 · 未连接" : "未连接"
+        case "unavailable": return "离线"
+        default: return "状态未知"
+        }
+    }
 }
 
 struct CommandResult: Sendable {
@@ -74,6 +93,7 @@ enum DeviceService {
               let result = json["result"] as? [String: Any], let devices = result["devices"] as? [[String: Any]] else {
             throw ConsoleError("Xcode 返回的设备列表格式无法识别，请查看日志。")
         }
+        let attachedUSBPhones = usbPhoneIdentifiers()
         return devices.compactMap { item in
             let properties = item["properties"] as? [String: Any] ?? [:]
             let hardware = properties["hardware"] as? [String: Any] ?? item["hardwareProperties"] as? [String: Any] ?? [:]
@@ -91,7 +111,31 @@ enum DeviceService {
                          model: hardware["marketingName"] as? String ?? "iPhone",
                          version: version?["stringValue"] as? String ?? old["osVersionNumber"] as? String ?? "未知",
                          connection: connection["state"] as? String ?? connection["tunnelState"] as? String ?? "unknown",
+                         transport: connection["transportType"] as? String ?? "unknown",
+                         usbConnected: attachedUSBPhones.contains(normalizedUSBIdentifier(identifier)),
                          developerMode: developer ? "已开启" : "未开启或未知", paired: connection["pairingState"] as? String == "paired")
         }.sorted { $0.available && !$1.available }
+    }
+
+    private static func normalizedUSBIdentifier(_ identifier: String) -> String {
+        identifier.lowercased().filter { $0.isHexDigit }
+    }
+
+    private static func usbPhoneIdentifiers() -> Set<String> {
+        var iterator: io_iterator_t = 0
+        guard IOServiceGetMatchingServices(kIOMainPortDefault, IOServiceMatching("IOUSBHostDevice"), &iterator) == KERN_SUCCESS else { return [] }
+        defer { IOObjectRelease(iterator) }
+        var identifiers = Set<String>()
+        while true {
+            let device = IOIteratorNext(iterator)
+            guard device != 0 else { break }
+            defer { IOObjectRelease(device) }
+            let product = IORegistryEntryCreateCFProperty(device, "USB Product Name" as CFString, kCFAllocatorDefault, 0)?.takeRetainedValue() as? String ?? ""
+            guard product.localizedCaseInsensitiveContains("iPhone"),
+                  let serial = IORegistryEntryCreateCFProperty(device, "USB Serial Number" as CFString, kCFAllocatorDefault, 0)?.takeRetainedValue() as? String else { continue }
+            let normalized = normalizedUSBIdentifier(serial)
+            if !normalized.isEmpty { identifiers.insert(normalized) }
+        }
+        return identifiers
     }
 }

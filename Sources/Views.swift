@@ -1,613 +1,453 @@
 import SwiftUI
 import AppKit
-import UniformTypeIdentifiers
+import CoreText
 
-private let accent = Color(red: 0.12, green: 0.48, blue: 0.95)
-private let teal = Color(red: 0.04, green: 0.62, blue: 0.56)
+// Every rendered string uses explicit Latin and Chinese runs, including mixed units.
+enum ConsoleFonts {
+    static var latinName = "JosefinSansRoman-Thin"
+    static func register() {
+        for name in ["LXGWWenKaiLite-Light.ttf", "JosefinSans.ttf"] {
+            let url = Bundle.main.resourceURL!.appendingPathComponent("Fonts").appendingPathComponent(name)
+            var error: Unmanaged<CFError>?
+            precondition(CTFontManagerRegisterFontsForURL(url as CFURL, .process, &error), "Cannot load bundled font")
+            if name == "JosefinSans.ttf" {
+                let descriptors = CTFontManagerCreateFontDescriptorsFromURL(url as CFURL) as! [CTFontDescriptor]
+                latinName = CTFontDescriptorCopyAttribute(descriptors[0], kCTFontNameAttribute) as! String
+            }
+        }
+        let font = latinNS(24)
+        precondition((CTFontCopyVariation(font as CTFont) as? [NSNumber:NSNumber])?[NSNumber(value:0x77676874)]?.intValue == 300)
+        let text = "定位控制湖畔晨跑路线回放固定环境检查开始时长配速速度"
+        var glyphs = [CGGlyph](repeating:0,count:text.utf16.count)
+        precondition(CTFontGetGlyphsForCharacters(NSFont(name:"LXGWWenKaiLite-Light",size:24)! as CTFont,Array(text.utf16),&glyphs,glyphs.count))
+    }
+    static func latinNS(_ size: CGFloat) -> NSFont {
+        let descriptor = NSFontDescriptor(name:latinName,size:size).addingAttributes([
+            .variation: [NSNumber(value:0x77676874):NSNumber(value:300)],
+            .cascadeList: [NSFontDescriptor(name:"LXGWWenKaiLite-Light",size:size)]
+        ])
+        return NSFont(descriptor:descriptor,size:size)!
+    }
+    static func latin(_ size:CGFloat) -> Font { Font(latinNS(size)) }
+    static func chinese(_ size:CGFloat) -> Font { .custom("LXGWWenKaiLite-Light",size:size) }
+    static func isLatin(_ c:Character) -> Bool {
+        c.unicodeScalars.allSatisfy { $0.value < 128 || [0x2032,0x2033,0x00B0,0x2212].contains($0.value) }
+    }
+    static func text(_ string:String,size:CGFloat) -> Text {
+        var result = Text("")
+        var run = ""
+        var latin:Bool? = nil
+        for c in string {
+            let next = isLatin(c)
+            if let previous=latin, next != previous {
+                result = result + Text(run).font(previous ? self.latin(size) : chinese(size))
+                run = ""
+            }
+            latin = next; run.append(c)
+        }
+        if let latin { result = result + Text(run).font(latin ? self.latin(size) : chinese(size)) }
+        return result
+    }
+}
+// Compact native type scale. Families and Light weights remain the approved pair.
+enum ConsoleType {
+    static let caption:CGFloat = 11
+    static let label:CGFloat = 12
+    static let small:CGFloat = 13
+    static let body:CGFloat = 14
+    static let item:CGFloat = 15
+    static let bodyHeading:CGFloat = 16
+    static let section:CGFloat = 17
+    static let brand:CGFloat = 15
+    static let brandTracking:CGFloat = 0.8
+    static let heading:CGFloat = 20
+    static let page:CGFloat = 22
+    static let value:CGFloat = 24
+    static let timer:CGFloat = 28
+}
+
+struct TypeText: View {
+    let value:String
+    var size:CGFloat = ConsoleType.body
+    init(_ value:String,size:CGFloat=ConsoleType.body) { self.value=value;self.size=size }
+    var body:some View { ConsoleFonts.text(value,size:size) }
+}
+let gold=Color(red:0.94,green:0.82,blue:0.20)
+let paleGold=Color(red:0.96,green:0.91,blue:0.64)
+let paper=Color(red:0.94,green:0.94,blue:0.90)
+let dim=Color(red:0.65,green:0.69,blue:0.67)
+let graphite=Color(red:0.065,green:0.075,blue:0.078)
+let separator=Color.white.opacity(0.12)
+
+enum ConsoleArtwork {
+    // Read this bundle's artwork directly instead of a cached LaunchServices icon.
+    static let applicationIcon:NSImage = {
+        let name=Bundle.main.object(forInfoDictionaryKey:"CFBundleIconFile") as? String ?? "AppIcon"
+        if let url=Bundle.main.url(forResource:name,withExtension:"icns"),let image=NSImage(contentsOf:url) {return image}
+        return NSApp.applicationIconImage
+    }()
+}
 
 struct ConsoleView: View {
-    @EnvironmentObject var model: AppModel
-
-    var body: some View {
-        NavigationSplitView {
-            VStack(alignment: .leading, spacing: 0) {
-                HStack(spacing: 10) {
-                    Image(systemName: "location.north.circle.fill").font(.system(size: 32)).foregroundStyle(accent)
-                    VStack(alignment: .leading, spacing: 3) {
-                        Text("定位控制台").font(.headline)
-                        Text("iPhone · Mac").font(.caption).foregroundStyle(.secondary)
+    @EnvironmentObject var model:AppModel
+    @MotionPreference private var reduced
+    @Namespace private var railMotion
+    @Namespace private var routeMotion
+    var managesDeviceLifecycle = true
+    @State private var focusedInput:InputFocus?
+    @State private var routeToRename:SavedRoute?
+    @State private var pendingDeletion:SavedRoute?
+    @State private var showDeletion=false
+    private enum InputFocus {case duration,pace,latitude,longitude}
+    var body:some View {
+        VStack(spacing:0) {
+            HStack(spacing:12) {
+                Image(nsImage:ConsoleArtwork.applicationIcon).resizable().scaledToFit().frame(width:22,height:22)
+                Text(AppIdentity.name).font(ConsoleFonts.latin(ConsoleType.brand))
+                    .tracking(ConsoleType.brandTracking)
+                    .alignmentGuide(VerticalAlignment.center) {dimensions in
+                        // Align the visible wordmark, rather than the font's line box.
+                        let title=NSAttributedString(string:AppIdentity.name,attributes:[.font:ConsoleFonts.latinNS(ConsoleType.brand)])
+                        let ink=CTLineGetBoundsWithOptions(CTLineCreateWithAttributedString(title),.useGlyphPathBounds)
+                        return dimensions[.firstTextBaseline]-ink.midY
                     }
-                }.padding(20).padding(.top, 8)
-                List(selection: $model.page) {
-                    ForEach(Page.allCases) { page in
-                        Label(page.rawValue, systemImage: page.icon).tag(page).padding(.vertical, 5)
+                Spacer()
+                Circle().fill(model.deviceConnectionConfirmed ? gold:dim).frame(width:6,height:6)
+                Menu {
+                    ForEach(model.phones) {phone in
+                        Button {model.selectedID=phone.id} label:{TypeText("\(phone.name) · \(phone.stateLabel)")}
                     }
-                }.listStyle(.sidebar)
-                Divider().padding(.horizontal, 16)
-                VStack(alignment: .leading, spacing: 8) {
-                    Label(model.simulation == nil ? "等待操作" : "模拟会话未清除", systemImage: model.simulation == nil ? "circle.dotted" : "location.fill")
-                        .font(.caption.weight(.medium)).foregroundStyle(model.simulation == nil ? Color.secondary : teal)
-                    Text("路线在本机处理").font(.caption2).foregroundStyle(.secondary)
-                }.padding(20)
-            }.navigationSplitViewColumnWidth(min: 195, ideal: 215, max: 250)
-        } detail: {
-            VStack(spacing: 0) {
-                if let error = model.error {
-                    HStack(alignment: .top, spacing: 10) {
-                        Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)
-                        ScrollView { Text(error).font(.callout).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading) }.frame(maxHeight: 110)
-                        Button { model.error = nil } label: { Image(systemName: "xmark") }.buttonStyle(.plain)
-                    }.padding(16).background(Color.orange.opacity(0.10))
-                }
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 22) {
-                        switch model.page ?? .home {
-                        case .home: HomePage()
-                        case .setup: SetupPage()
-                        case .coordinate: CoordinatePage()
-                        case .route: RoutePage()
-                        case .logs: LogsPage()
-                        case .help: HelpPage()
+                } label:{
+                    HStack(spacing:8) {
+                        Image(nsImage:ConsoleGlyph.device.menuImage).resizable().frame(width:18,height:18)
+                        TypeText(model.selectedPhone?.name ?? "选择 iPhone",size:ConsoleType.body).lineLimit(1)
+                    }
+                }.menuStyle(.borderlessButton).fixedSize().disabled(model.phones.isEmpty || model.busy || model.simulation != nil)
+                TypeText(model.deviceConnectionLabel,size:ConsoleType.small).foregroundStyle(dim)
+                Button {Task {await model.refresh()}} label:{ConsoleIcon(glyph:.refresh,size:18).frame(width:28,height:28)}
+                    .buttonStyle(QuietPressStyle()).disabled(!model.canRefresh).help("刷新设备").accessibilityLabel("刷新设备")
+            }.padding(.leading,92).padding(.trailing,24).frame(height:56)
+                .background(Color.white.opacity(0.025))
+            Rectangle().fill(separator).frame(height:1)
+            HStack(spacing:0) {
+                navigationRail
+                Rectangle().fill(separator).frame(width:1)
+                VStack(spacing:0) {
+                    AppErrorBanner()
+                    ZStack(alignment:.topLeading) {
+                      if model.page == .route {
+                       VStack(spacing:0) {
+                        HStack(spacing:0) {
+                            routeLibrary.frame(width:220)
+                            Rectangle().fill(separator).frame(width:1)
+                            routeWorkspace
                         }
-                    }.padding(30).frame(maxWidth: 1100, alignment: .leading).frame(maxWidth: .infinity)
-                }
-                Divider()
-                HStack(spacing: 10) {
-                    if model.busy {
-                        ProgressView().controlSize(.small); Text(model.operation)
-                        if model.isRefreshing || model.isCheckingEnvironment { Button("取消读取") { model.cancelRead() }.controlSize(.small) }
+                        Rectangle().fill(separator).frame(height:1).padding(.horizontal,22)
+                        playbackDeck
+                       }.transition(ConsoleMotion.page(reduced))
+                      } else {
+                        auxiliaryPage(model.page ?? .route).id(model.page).transition(ConsoleMotion.page(reduced))
+                      }
                     }
-                    else { Image(systemName: "info.circle"); Text(model.notice).lineLimit(2) }
-                    Spacer(minLength: 0)
-                }.font(.caption).foregroundStyle(.secondary).padding(.horizontal, 22).padding(.vertical, 12)
-                    .frame(minHeight: 48)
-            }.background(Color(nsColor: .windowBackgroundColor))
-            .navigationTitle((model.page ?? .home).rawValue)
-            .toolbar {
-                ToolbarItemGroup {
-                    Button { Task { await model.refresh() } } label: { Label("刷新设备", systemImage: "arrow.clockwise") }.disabled(!model.canRefresh)
-                    Button { Task { await model.clear() } } label: { Label("停止并清除", systemImage: "stop.circle") }
-                        .disabled(model.busy || (model.simulation == nil && model.selectedPhone == nil))
-                        .help("清除模拟定位；恢复情况请在手机地图确认")
-                }
-            }
-        }.tint(accent)
-        .task { await model.prepare() }
-    }
-}
-
-private struct PageTitle: View {
-    let eyebrow: String
-    let title: String
-    let subtitle: String
-    var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text(eyebrow).font(.caption.weight(.semibold)).tracking(1.8).foregroundStyle(teal)
-            Text(title).font(.system(size: 28, weight: .bold))
-            Text(subtitle).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-        }
-    }
-}
-
-private struct Card<Content: View>: View {
-    var title: String? = nil
-    @ViewBuilder let content: Content
-    var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            if let title { Text(title).font(.headline) }
-            content
-        }.padding(22).frame(maxWidth: .infinity, alignment: .leading)
-            .background(.background, in: RoundedRectangle(cornerRadius: 16))
-            .overlay(RoundedRectangle(cornerRadius: 16).stroke(.primary.opacity(0.06)))
-    }
-}
-
-private struct HomePage: View {
-    @EnvironmentObject var model: AppModel
-    var body: some View {
-        PageTitle(eyebrow: "LOCATION CONSOLE", title: "从这里开始", subtitle: "连接手机、设置一个坐标，或沿你画好的 GPX 路线移动。")
-        EnvironmentSummaryCard()
-        DeviceCard()
-        if model.simulation != nil { SessionCard() }
-        HStack(alignment: .top, spacing: 16) {
-            ActionCard(icon: "mappin.and.ellipse", title: "固定定位", detail: "输入经纬度，将位置停留在指定地点。", color: accent) { model.page = .coordinate }
-            ActionCard(icon: "point.topleft.down.to.point.bottomright.curvepath", title: "路线回放", detail: "导入 GPX，设置总耗时，单次播放到终点。", color: teal) { model.page = .route }
-        }
-        Card(title: "使用顺序") {
-            HStack(alignment: .top, spacing: 20) {
-                StepView(number: "01", title: "连接设备", detail: "用数据线连接，解锁并信任 Mac。")
-                StepView(number: "02", title: "设置位置", detail: "选择坐标或导入一条连续 GPX。")
-                StepView(number: "03", title: "完成后清除", detail: "结束记录，再停止并核对真实位置。")
-            }
-        }
-    }
-}
-
-private struct EnvironmentSummaryCard: View {
-    @EnvironmentObject var model: AppModel
-    var body: some View {
-        Card {
-            HStack(spacing: 14) {
-                Image(systemName: model.environmentReport?.supportsRoutes == true && model.phoneReady ? "checkmark.circle.fill" : "checklist")
-                    .font(.title2).foregroundStyle(teal)
-                VStack(alignment: .leading, spacing: 5) {
-                    Text(model.environmentReport?.supportsRoutes == true && model.phoneReady ? "环境和设备已就绪" : "首次使用，先检查环境与设备").font(.headline)
-                    Text("自动检查 Xcode 初始化及定位接口，按提示准备手机。").font(.caption).foregroundStyle(.secondary)
-                }
-                Spacer()
-                Button("查看环境检查") { model.page = .setup }
-            }
-        }
-    }
-}
-
-private struct SetupPage: View {
-    @EnvironmentObject var model: AppModel
-    var body: some View {
-        PageTitle(eyebrow: "GET READY", title: "环境检查", subtitle: "完成本机环境检查，再连接并准备 iPhone。检查会读取工具帮助和设备列表，不会开始定位模拟。")
-        Card {
-            HStack {
-                Text("1 · 本机与 Xcode").font(.headline)
-                Spacer()
-                Button(model.isCheckingEnvironment ? "检查中…" : "检查环境与设备") { Task { await model.prepare() } }
-                    .buttonStyle(.borderedProminent).disabled(model.busy)
-            }
-            HStack {
-                TextField("Xcode.app 路径", text: $model.xcodePath).textFieldStyle(.roundedBorder).disabled(model.busy || model.simulation != nil)
-                Button("选择 Xcode…") { model.selectXcode() }.disabled(model.busy || model.simulation != nil)
-            }
-            HStack(spacing: 16) {
-                Button("打开 Xcode") { model.openXcode() }
-                    .disabled((try? DeviceService.developerDirectory(model.xcodePath)) == nil)
-                Link("获取 Xcode", destination: URL(string: "https://developer.apple.com/xcode/")!)
-                Button("导出环境报告") { model.exportEnvironmentReport() }.disabled(model.busy)
-            }.font(.callout)
-            Divider()
-            if let report = model.environmentReport {
-                ForEach(report.checks) { check in SetupCheckRow(check: check) }
-                Text("检查时间：\(report.checkedAt.formatted(date: .abbreviated, time: .shortened))。接口可用表示工具已提供此命令，实际设备兼容性仍以使用结果为准。")
-                    .font(.caption).foregroundStyle(.secondary)
-            } else {
-                SetupCheckRow(check: SetupCheck(id: "waiting", title: model.isCheckingEnvironment ? "正在读取本机环境" : "尚未完成检查", status: .pending,
-                                                detail: "点击「检查环境与设备」。Xcode 缺失或尚未完成初始化时，会显示对应处理提示。"))
-            }
-        }
-        Card(title: "2 · 连接与准备 iPhone") {
-            SetupCheckRow(check: model.phoneCheck)
-            Text("USB 连接 → 解锁 → 信任 Mac → 开启开发者模式。手机上的信任、重启和开发者模式确认需要你本人操作。")
-                .font(.callout).foregroundStyle(.secondary)
-            HStack(spacing: 16) {
-                Button("刷新设备") { Task { await model.refresh() } }.disabled(!model.canRefresh)
-                Link("Apple 开发者模式说明", destination: URL(string: "https://developer.apple.com/documentation/xcode/enabling-developer-mode-on-a-device")!)
-            }
-            DeviceCard()
-        }
-        Card(title: "3 · 选择使用方式") {
-            Text("准备就绪后可设置固定坐标，或导入 GPX 到「我的路线」。默认每公里 5分00秒，支持手动修改。")
-                .font(.callout).foregroundStyle(.secondary)
-            HStack(spacing: 14) {
-                Button("固定定位") { model.page = .coordinate }
-                Button("路线回放") { model.page = .route }
-                Button("查看完整帮助") { model.page = .help }
-            }
-            Text("发布范围：Apple Silicon Mac 通过 USB 控制 iPhone。完整 Xcode 是运行依赖；应用的 macOS 14 最低加载版本不代表所有 macOS 14 设备都能安装所需 Xcode。")
-                .font(.caption).foregroundStyle(.secondary)
-        }
-    }
-}
-
-private struct SetupCheckRow: View {
-    let check: SetupCheck
-    var body: some View {
-        HStack(alignment: .top, spacing: 12) {
-            Image(systemName: check.status.icon).font(.title3)
-                .foregroundStyle(check.status == .passed ? teal : (check.status == .needsAction ? .orange : Color.secondary))
-                .frame(width: 26)
-            VStack(alignment: .leading, spacing: 5) {
-                Text(check.title).font(.subheadline.weight(.semibold))
-                Text(check.detail).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-            }
-        }.frame(maxWidth: .infinity, alignment: .leading)
-    }
-}
-
-private struct ReadinessHint: View {
-    @EnvironmentObject var model: AppModel
-    var routeMode = false
-    var body: some View {
-        if model.simulation == nil && !(routeMode ? model.canStartRoute : model.canStart) {
-            HStack {
-                Label("开始前请完成环境检查和手机开发准备。", systemImage: "info.circle").font(.callout).foregroundStyle(.secondary)
-                Spacer()
-                Button("查看准备步骤") { model.page = .setup }
-            }
-        }
-    }
-}
-
-private struct StepView: View {
-    let number: String, title: String, detail: String
-    var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text(number).font(.system(size: 22, weight: .light, design: .rounded)).foregroundStyle(teal)
-            Text(title).font(.subheadline.weight(.semibold))
-            Text(detail).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-        }.frame(maxWidth: .infinity, alignment: .leading)
-    }
-}
-
-private struct ActionCard: View {
-    let icon: String, title: String, detail: String
-    let color: Color
-    let action: () -> Void
-    var body: some View {
-        Button(action: action) {
-            VStack(alignment: .leading, spacing: 14) {
-                Image(systemName: icon).font(.system(size: 26)).foregroundStyle(color).frame(height: 34)
-                HStack { Text(title).font(.title3.weight(.semibold)); Spacer(); Image(systemName: "arrow.up.right").foregroundStyle(.secondary) }
-                Text(detail).font(.callout).foregroundStyle(.secondary).multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
-            }.padding(22).frame(maxWidth: .infinity, minHeight: 150, alignment: .leading)
-                .background(color.opacity(0.065), in: RoundedRectangle(cornerRadius: 16))
-                .overlay(RoundedRectangle(cornerRadius: 16).stroke(color.opacity(0.16)))
-                .contentShape(RoundedRectangle(cornerRadius: 16))
-        }.buttonStyle(.plain)
-    }
-}
-
-private struct DeviceCard: View {
-    @EnvironmentObject var model: AppModel
-    var body: some View {
-        Card(title: "当前设备") {
-            HStack(alignment: .center, spacing: 18) {
-                Image(systemName: "iphone.gen3").font(.system(size: 38, weight: .light)).foregroundStyle(accent).frame(width: 52)
-                VStack(alignment: .leading, spacing: 10) {
-                    if !model.phones.isEmpty {
-                        Picker("iPhone", selection: $model.selectedID) {
-                            if !model.phones.contains(where: { $0.id == model.selectedID }) { Text("选择设备").tag("") }
-                            ForEach(model.phones) { phone in Text("\(phone.name) · \(phone.model) · \(phone.stateLabel)").tag(phone.id) }
-                        }.labelsHidden().disabled(model.busy || model.simulation != nil)
-                        if let phone = model.selectedPhone {
-                            HStack(spacing: 16) {
-                                Label(phone.stateLabel, systemImage: phone.available ? "checkmark.circle.fill" : "circle")
-                                    .foregroundStyle(phone.available ? teal : .secondary)
-                                Text("iOS \(phone.version)")
-                                Text("开发者模式：\(phone.developerMode)")
-                            }.font(.caption).foregroundStyle(.secondary)
-                        }
-                    } else {
-                        Text(model.busy ? "正在查找 iPhone…" : "尚未发现 iPhone").font(.headline)
-                        Text("USB 连接 → 解锁 → 信任 Mac → 开启开发者模式").font(.caption).foregroundStyle(.secondary)
+                    if model.page != .route || routeSession == nil {SessionStrip()}
+                    if model.busy && !model.isPreparingRoute && !(model.page == .route && routeSession != nil && model.isClearingSimulation) {
+                        HStack(spacing:10) {
+                            ProgressView().controlSize(.small).scaleEffect(0.7).frame(width:16)
+                            TypeText(model.operation,size:ConsoleType.small).lineLimit(2)
+                            if model.isRefreshing || model.isCheckingEnvironment {
+                                Button {model.cancelRead()} label:{TypeText("取消",size:ConsoleType.small)}.buttonStyle(QuietPressStyle())
+                            }
+                            Spacer(minLength:4)
+                        }.foregroundStyle(dim).padding(.horizontal,24).padding(.vertical,8).frame(minHeight:35)
                     }
-                }.frame(maxWidth: .infinity, alignment: .leading)
-                Button(model.refreshCooldown ? "稍后刷新" : "刷新") { Task { await model.refresh() } }.disabled(!model.canRefresh)
+
+                }
             }
-            if model.selectedPhone?.available == false {
-                Text("这是已配对的设备记录，目前未连接。接好数据线并解锁后再次刷新。").font(.caption).foregroundStyle(.secondary)
+        }.background(graphite).foregroundStyle(paper).tint(gold)
+            .font(ConsoleFonts.chinese(ConsoleType.body)).preferredColorScheme(.dark)
+            .ignoresSafeArea(.container,edges:.top)
+            .sheet(item:$routeToRename) {entry in
+                RouteRenameSheet(entry:entry).environmentObject(model)
             }
-            if model.simulation != nil {
-                Text("模拟会话绑定原设备。切换手机前，请先停止并清除。").font(.caption).foregroundStyle(.secondary)
+            .alert("删除路线？",isPresented:$showDeletion,presenting:pendingDeletion) {entry in
+                Button("删除",role:.destructive) {model.deleteRoute(entry.id);pendingDeletion=nil}
+                Button("取消",role:.cancel) {pendingDeletion=nil}
+            } message:{entry in Text("将“\(entry.name)”从路线库移除，副本移到废纸篓；原始 GPX 文件保留。")}
+            .alert("路线已按计划到达终点",isPresented:$model.showRouteCompletion) {
+                Button("知道了",role:.cancel) {}
+                Button("停止并清除") {Task {await model.clear()}}
+            } message:{Text(model.routeCompletionMessage)}
+            .task {
+                guard managesDeviceLifecycle else {return}
+                await model.prepare()
+                await model.monitorDeviceStatus()
             }
-        }
+            .onReceive(NotificationCenter.default.publisher(for:NSApplication.didBecomeActiveNotification)) {_ in
+                guard managesDeviceLifecycle else {return}
+                model.deviceSnapshotFresh=false
+                Task {await model.updateDeviceStatus()}
+            }
     }
-}
-
-private struct CoordinatePage: View {
-    @EnvironmentObject var model: AppModel
-    var body: some View {
-        PageTitle(eyebrow: "FIXED LOCATION", title: "停留在一个地点", subtitle: "使用 GPS 的 WGS84 经纬度，先纬度、后经度。")
-        DeviceCard()
-        ReadinessHint()
-        if model.simulation != nil { SessionCard() }
-        Card(title: "目标坐标") {
-            HStack(spacing: 18) {
-                VStack(alignment: .leading, spacing: 8) {
-                    Text("纬度 Latitude").font(.caption).foregroundStyle(.secondary)
-                    TextField("例如 37.7749", text: $model.latitude)
-                }
-                VStack(alignment: .leading, spacing: 8) {
-                    Text("经度 Longitude").font(.caption).foregroundStyle(.secondary)
-                    TextField("例如 -122.4194", text: $model.longitude)
-                }
-            }.textFieldStyle(.roundedBorder).disabled(model.busy || model.simulation != nil)
-            HStack {
-                Text("纬度 −90～90 · 经度 −180～180").font(.caption).foregroundStyle(.secondary)
-                Spacer()
-                Button { Task { await model.startCoordinate() } } label: { Label("应用固定坐标", systemImage: "location.fill") }
-                    .buttonStyle(.borderedProminent).controlSize(.large).disabled(!model.canStart)
-            }
-        }
-        Card(title: "坐标说明") {
-            Text("固定定位发送位置点，不提供路线移动速度。中国地图常见的 GCJ-02 / BD-09 坐标不能直接当作 WGS84 使用；不同坐标系可能出现偏移。")
-                .font(.callout).foregroundStyle(.secondary)
-            Text("应用后，请在手机地图点「当前位置」确认蓝点。切换目标前先停止并清除。").font(.callout).foregroundStyle(.secondary)
-        }
-    }
-}
-
-private struct RoutePage: View {
-    @EnvironmentObject var model: AppModel
-    var body: some View {
-        PageTitle(eyebrow: "ROUTE PLAYBACK", title: "沿你的路线移动", subtitle: "导入 GPX，按目标耗时均匀回放。播放一次，到达后保持终点。")
-        DeviceCard()
-        ReadinessHint(routeMode: true)
-        if model.simulation != nil { SessionCard() }
-        SavedRoutesCard()
-        Card {
-            HStack {
-                VStack(alignment: .leading, spacing: 5) {
-                    Text(model.route?.name ?? "还没有导入路线").font(.headline).lineLimit(2)
-                    Text(model.route == nil ? "在「我的路线」点击选用，或导入新 GPX" : "已保存在路线库 · WGS84")
-                        .font(.caption).foregroundStyle(.secondary)
-                }
-                Spacer()
-                Link(destination: URL(string: "https://gpx.studio/zh/app")!) { Image(systemName: "pencil.and.outline"); Text("绘制路线") }
-            }
-            RoutePreview(route: model.route).frame(height: 245).clipShape(RoundedRectangle(cornerRadius: 12))
-            if let route = model.route {
-                HStack(spacing: 20) {
-                    Metric(title: "路线距离", value: String(format: "%.0f m", route.distance))
-                    Metric(title: "每公里用时", value: model.paceSecondsPerKM.map(chinesePace) ?? "—")
-                    Metric(title: "计划平均速度", value: model.speed.map { String(format: "%.2f km/h", $0) } ?? "—")
-                }
-            }
-            Divider()
-            HStack(alignment: .bottom, spacing: 20) {
-                VStack(alignment: .leading, spacing: 8) {
-                    Text("总耗时（分:秒，或秒数）").font(.caption).foregroundStyle(.secondary)
-                    TextField("导入路线后自动计算", text: $model.durationText).textFieldStyle(.roundedBorder).frame(width: 170)
-                        .disabled(model.busy || model.simulation != nil || model.route == nil)
-                }
-                Button("恢复 5分00秒/公里") { model.resetDuration() }
-                    .disabled(model.busy || model.simulation != nil || model.route == nil)
-                Spacer()
-                Button { Task { await model.startRoute() } } label: { Label("开始单次回放", systemImage: "play.fill") }
-                    .buttonStyle(.borderedProminent).controlSize(.large)
-                    .disabled(!model.canStartRoute || model.route == nil || model.duration == nil)
-            }
-            if model.route != nil && model.duration == nil { Text("请输入有效时长，例如 11:30 或 690。范围为 1 秒至 24 小时。").font(.caption).foregroundStyle(.orange) }
-            Text("默认每公里 5分00秒，总耗时四舍五入到秒。手动修改总耗时后，每公里用时和平均速度会实时更新。").font(.caption).foregroundStyle(.secondary)
-            Text("原文件时间戳会被忽略；约每 0.5 秒采样。折点存在轻微近似，实际到达时间以手机为准。启动按钮会直接发送请求。").font(.caption).foregroundStyle(.secondary)
-        }
-    }
-}
-
-private struct SavedRoutesCard: View {
-    @EnvironmentObject var model: AppModel
-    @State private var pendingDeletion: SavedRoute?
-    @State private var showDeletion = false
-
-    var body: some View {
-        Card {
-            HStack {
-                Label("我的路线", systemImage: "tray.full").font(.headline)
-                Text("\(model.savedRoutes.count) 条").font(.caption).foregroundStyle(.secondary)
-                Spacer()
-                Button { model.importGPX() } label: { Label("导入 GPX", systemImage: "plus") }
-                    .disabled(model.busy || model.simulation != nil)
-            }
-            if model.savedRoutes.isEmpty {
-                Text("导入的路线会保存在这里。下次打开点击选用，也可随时删除。").font(.callout).foregroundStyle(.secondary)
-            } else {
-                ScrollView {
-                    LazyVStack(spacing: 8) {
-                        ForEach(model.savedRoutes) { entry in
-                            SavedRouteRow(entry: entry, selected: model.selectedRouteID == entry.id,
-                                          select: { model.selectRoute(entry.id) }, remove: {
-                                pendingDeletion = entry
-                                showDeletion = true
-                            }).disabled(model.busy || model.simulation != nil)
-                        }
-                    }
-                }.frame(height: min(CGFloat(model.savedRoutes.count) * 58, 192))
-                Text("点击选用后再开始回放。新导入会添加到列表，相同名称和轨迹重复导入不会新增副本。")
-                    .font(.caption).foregroundStyle(.secondary)
-            }
-        }
-        .alert("删除已保存的路线？", isPresented: $showDeletion, presenting: pendingDeletion) { entry in
-            Button("删除", role: .destructive) { model.deleteRoute(entry.id) }
-            Button("取消", role: .cancel) { }
-        } message: { entry in
-            Text("从路线库移除「\(entry.name)」，软件中的路线副本会移到废纸篓。原始 GPX 文件不受影响。")
-        }
-    }
-}
-
-private struct SavedRouteRow: View {
-    let entry: SavedRoute
-    let selected: Bool
-    let select: () -> Void
-    let remove: () -> Void
-
-    var body: some View {
-        HStack(spacing: 12) {
-            Button(action: select) {
-                HStack(spacing: 12) {
-                    Image(systemName: selected ? "checkmark.circle.fill" : "circle")
-                        .foregroundStyle(selected ? accent : Color.secondary)
-                    Text(entry.name).font(.subheadline.weight(.medium)).lineLimit(1)
-                    Spacer(minLength: 12)
-                    Text(entry.distanceLabel).font(.caption).foregroundStyle(.secondary)
-                    Text(selected ? "已选用" : "选用").font(.caption.weight(.medium)).foregroundStyle(accent).frame(width: 44)
-                }.padding(.vertical, 14).padding(.leading, 14).contentShape(Rectangle())
-            }.buttonStyle(.plain)
-            Button(action: remove) { Image(systemName: "trash").foregroundStyle(.secondary) }
-                .buttonStyle(.borderless).padding(.trailing, 14)
-                .help("从路线库删除「\(entry.name)」").accessibilityLabel("删除路线 \(entry.name)")
-        }
-        .background(selected ? accent.opacity(0.07) : Color.primary.opacity(0.025), in: RoundedRectangle(cornerRadius: 10))
-        .overlay(RoundedRectangle(cornerRadius: 10).stroke(selected ? accent.opacity(0.22) : Color.clear))
-    }
-}
-
-private struct Metric: View {
-    let title: String, value: String
-    var detail: String? = nil
-    var body: some View {
-        VStack(alignment: .leading, spacing: 7) {
-            Text(title).font(.caption).foregroundStyle(.secondary)
-            Text(value).font(.system(size: 22, weight: .semibold, design: .rounded)).monospacedDigit()
-            if let detail { Text(detail).font(.caption).foregroundStyle(.secondary).monospacedDigit() }
-        }.frame(maxWidth: .infinity, alignment: .leading)
-    }
-}
-
-private struct RoutePreview: View {
-    let route: Route?
-    var body: some View {
-        GeometryReader { geometry in
-            ZStack {
-                Color(nsColor: .controlBackgroundColor)
-                Canvas { context, size in
-                    var grid = Path()
-                    for x in stride(from: 0.0, through: size.width, by: 28) { grid.move(to: CGPoint(x: x, y: 0)); grid.addLine(to: CGPoint(x: x, y: size.height)) }
-                    for y in stride(from: 0.0, through: size.height, by: 28) { grid.move(to: CGPoint(x: 0, y: y)); grid.addLine(to: CGPoint(x: size.width, y: y)) }
-                    context.stroke(grid, with: .color(.secondary.opacity(0.08)), lineWidth: 1)
-                    guard let route else { return }
-                    // Preview with up to 1,200 evenly spaced samples; source points are kept for playback.
-                    let count = min(1200, route.points.count)
-                    let points = (0..<count).map { route.point(at: Double($0) / Double(count - 1)) }
-                    let origin = points[0]
-                    let cosLat = max(0.001, cos(origin.latitude * .pi / 180))
-                    let xy = points.map { point -> CGPoint in
-                        var delta = point.longitude - origin.longitude
-                        if delta > 180 { delta -= 360 }; if delta < -180 { delta += 360 }
-                        return CGPoint(x: delta * cosLat, y: -(point.latitude - origin.latitude))
-                    }
-                    let minX = xy.map(\.x).min()!, maxX = xy.map(\.x).max()!
-                    let minY = xy.map(\.y).min()!, maxY = xy.map(\.y).max()!
-                    let scale = min((size.width - 60) / max(0.000001, maxX - minX), (size.height - 60) / max(0.000001, maxY - minY))
-                    let converted = xy.map { CGPoint(x: ($0.x - (minX + maxX) / 2) * scale + size.width / 2, y: ($0.y - (minY + maxY) / 2) * scale + size.height / 2) }
-                    var path = Path(); path.addLines(converted)
-                    context.stroke(path, with: .color(teal.opacity(0.14)), style: StrokeStyle(lineWidth: 12, lineCap: .round, lineJoin: .round))
-                    context.stroke(path, with: .color(teal), style: StrokeStyle(lineWidth: 3.5, lineCap: .round, lineJoin: .round))
-                    for (index, point) in [converted.first!, converted.last!].enumerated() {
-                        let rect = CGRect(x: point.x - 7, y: point.y - 7, width: 14, height: 14)
-                        context.fill(Path(ellipseIn: rect), with: .color(index == 0 ? accent : .orange))
-                        context.stroke(Path(ellipseIn: rect), with: .color(.white), lineWidth: 2)
-                    }
-                }
-                if route == nil {
-                    VStack(spacing: 12) {
-                        Image(systemName: "point.topleft.down.to.point.bottomright.curvepath").font(.system(size: 38, weight: .light)).foregroundStyle(teal.opacity(0.7))
-                        Text("导入后在这里预览路线").font(.callout).foregroundStyle(.secondary)
-                    }
-                } else {
-                    HStack(spacing: 14) {
-                        Label("起点", systemImage: "circle.fill").foregroundStyle(accent)
-                        Label("终点", systemImage: "circle.fill").foregroundStyle(.orange)
-                        Spacer()
-                        Text("形状预览").foregroundStyle(.secondary)
-                    }.font(.caption2).padding(12).frame(maxHeight: .infinity, alignment: .bottom)
-                }
-            }
-        }
-    }
-}
-
-private struct SessionCard: View {
-    @EnvironmentObject var model: AppModel
-    var body: some View {
-        if let simulation = model.simulation {
-            Card {
-                HStack(alignment: .top) {
-                    VStack(alignment: .leading, spacing: 7) {
-                        Label(model.uncertain ? "模拟状态待确认" : (simulation.kind == "route" ? "路线回放会话" : "固定定位会话"), systemImage: "location.fill")
-                            .font(.headline).foregroundStyle(model.uncertain ? .orange : teal)
-                        Text(simulation.title).font(.callout).textSelection(.enabled)
-                        Text("设备：\(simulation.deviceName)").font(.caption).foregroundStyle(.secondary)
-                    }
-                    Spacer()
-                    Button("停止并清除") { Task { await model.clear() } }.disabled(model.busy)
-                }
-                if let duration = simulation.duration, !model.uncertain {
-                    TimelineView(.periodic(from: .now, by: 1)) { timeline in
-                        let elapsed = max(0, timeline.date.timeIntervalSince(simulation.started))
-                        VStack(alignment: .leading, spacing: 8) {
-                            ProgressView(value: min(elapsed / duration, 1)).tint(teal)
-                            HStack {
-                                Text(elapsed < duration ? "计划进度 \(clockString(elapsed)) / \(clockString(duration))" : "计划时长已到，请在手机确认是否到达终点")
-                                Spacer()
-                                Text("估算").foregroundStyle(.secondary)
-                            }.font(.caption).monospacedDigit()
-                        }
-                    }
-                }
-                Text(model.uncertain ? "软件无法确认当前手机是否仍在模拟。请连接原设备后清除。" : "此状态表示 Xcode 已接受请求，不读取手机实际坐标。保持 Mac 唤醒及手机连接；结束后手动清除。")
-                    .font(.caption).foregroundStyle(.secondary)
-            }
-        }
-    }
-}
-
-private struct LogsPage: View {
-    @EnvironmentObject var model: AppModel
-    var body: some View {
-        PageTitle(eyebrow: "ACTIVITY", title: "运行日志", subtitle: "保留最近 150 条操作记录，便于排查连接和命令错误。日志仅保存在本机。")
-        HStack {
-            Button { model.exportLogs() } label: { Label("导出日志", systemImage: "square.and.arrow.up") }
+    private var navigationRail:some View {
+        VStack(spacing:20) {
+            nav(.route,.route,"路线回放")
+            nav(.coordinate,.location,"固定定位")
+            nav(.setup,.environment,"环境检查")
+            nav(.logs,.logs,"运行日志")
             Spacer()
-            Text("日志可能包含设备名称与坐标，分享前请检查。").font(.caption).foregroundStyle(.secondary)
-        }
-        Card {
-            if model.logs.isEmpty { Text("暂无操作记录").foregroundStyle(.secondary) }
-            else {
-                Text(model.logs.reversed().joined(separator: "\n\n"))
-                    .font(.system(size: 11, design: .monospaced)).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading)
-            }
-        }
+            nav(.home,.home,"控制台")
+            nav(.help,.help,"帮助与设置")
+        }.padding(.top,24).padding(.bottom,18).frame(width:64)
     }
-}
-
-private struct HelpPage: View {
-    @EnvironmentObject var model: AppModel
-    var body: some View {
-        PageTitle(eyebrow: "SETUP & HELP", title: "准备好你的设备", subtitle: "本软件通过本机 Xcode 开发服务控制 iPhone，不依赖 Codex 会话或旧 Python 环境。")
-        Button("打开环境检查与准备步骤") { model.page = .setup }
-        Card(title: "Xcode") {
+    private func nav(_ page:Page,_ icon:ConsoleGlyph,_ label:String)->some View {
+        Button {navigate(page)} label:{
+            ConsoleIcon(glyph:icon,size:22).frame(width:46,height:48)
+                .foregroundStyle(model.page==page ? gold:dim)
+                .background {
+                    if model.page==page {selectionPlate("rail",namespace:railMotion,fill:0.10,border:0)}
+                }
+        }.buttonStyle(QuietPressStyle()).help(label).accessibilityLabel(label)
+            .accessibilityAddTraits(model.page == page ? .isSelected:[])
+    }
+    private func navigate(_ page:Page) {
+        focusedInput=nil
+        ConsoleMotion.perform(reduced) {model.page=page}
+    }
+    @ViewBuilder private func selectionPlate(_ id:String,namespace:Namespace.ID,fill:Double,border:Double)->some View {
+        let plate=RoundedRectangle(cornerRadius:7).fill(gold.opacity(fill))
+            .overlay(RoundedRectangle(cornerRadius:7).stroke(gold.opacity(border)))
+        if reduced {plate} else {plate.matchedGeometryEffect(id:id,in:namespace)}
+    }
+    private func focus(_ input:InputFocus,_ focused:Bool) {
+        if focused {focusedInput=input} else if focusedInput==input {focusedInput=nil}
+    }
+    private var routeLibrary:some View {
+        VStack(alignment:.leading,spacing:18) {
             HStack {
-                TextField("Xcode.app 路径", text: $model.xcodePath).textFieldStyle(.roundedBorder).disabled(model.busy || model.simulation != nil)
-                Button("选择…") { model.selectXcode() }.disabled(model.busy || model.simulation != nil)
+                TypeText("路线",size:ConsoleType.section)
+                Spacer()
+                Button {model.importGPX()} label:{ConsoleIcon(glyph:.add,size:20).frame(width:28,height:24)}
+                    .buttonStyle(.bordered).modifier(QuietHover()).disabled(model.busy || model.simulation != nil).help("导入 GPX").accessibilityLabel("导入 GPX")
+            }.padding(.bottom,5)
+            ScrollView {
+                VStack(spacing:6) {
+                    ForEach(model.savedRoutes) {entry in
+                        HStack(spacing:8) {
+                            Button {ConsoleMotion.perform(reduced) {model.selectRoute(entry.id)}} label:{
+                                HStack(spacing:12) {
+                                    ConsoleIcon(glyph:.route,size:19).foregroundStyle(model.selectedRouteID==entry.id ? gold:dim)
+                                    VStack(alignment:.leading,spacing:5) {
+                                        TypeText(entry.name,size:ConsoleType.item).lineLimit(2)
+                                        TypeText(String(format:"%.2f km",entry.distance/1000),size:ConsoleType.small).foregroundStyle(dim)
+                                    }
+                                    Spacer(minLength:0)
+                                }.padding(.vertical,12).padding(.leading,10).contentShape(Rectangle())
+                            }.buttonStyle(QuietPressStyle(hoverFeedback:false))
+                                .accessibilityAddTraits(model.selectedRouteID == entry.id ? .isSelected:[])
+                            Menu {
+                                Button {ConsoleMotion.perform(reduced) {model.selectRoute(entry.id)}} label:{TypeText("选用路线")}
+                                Button {routeToRename=entry} label:{TypeText("重命名…")}
+                                Divider()
+                                Button(role:.destructive) {pendingDeletion=entry;showDeletion=true} label:{TypeText("删除路线")}
+                            } label:{Image(nsImage:ConsoleGlyph.more.menuImage).resizable().frame(width:18,height:18).frame(width:20,height:32)}
+                                .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().padding(.trailing,8)
+                                .accessibilityLabel("路线操作 \(entry.name)")
+                        }.background {
+                            if model.selectedRouteID==entry.id {selectionPlate("route",namespace:routeMotion,fill:0.08,border:0.8)}
+                        }.modifier(RouteRowHover()).disabled(model.busy || model.simulation != nil)
+                    }
+                    if model.savedRoutes.isEmpty {TypeText("导入一条 GPX 路线",size:ConsoleType.body).foregroundStyle(dim).padding(.vertical,35)}
+                }.padding(1)
             }
-            Label((try? DeviceService.developerDirectory(model.xcodePath)) != nil ? "已找到 devicectl" : "未找到完整 Xcode", systemImage: "hammer")
-                .font(.caption).foregroundStyle(.secondary)
-            Text("请先手动打开 Xcode，接受许可并完成首次组件安装。当前回放接口来自本机 Xcode 27.1；其他 Xcode / iOS 组合需另行确认。")
-                .font(.callout).foregroundStyle(.secondary)
-            Button("打开 Xcode") { model.openXcode() }
-        }
-        Card(title: "iPhone 连接准备") {
-            HelpRow(icon: "cable.connector", title: "USB 连接并信任", text: "连接数据线、解锁手机，在 iPhone 上确认「信任此电脑」。同一时间只运行一个定位工具。")
-            HelpRow(icon: "hammer", title: "启用开发者模式", text: "在 iPhone「设置 → 隐私与安全性 → 开发者模式」中开启，按系统提示重启并确认。如果找不到开关，可在 Xcode 的 Devices and Simulators 中选择手机，完成开发准备。")
-            HelpRow(icon: "arrow.clockwise", title: "刷新设备", text: "回到控制台刷新。列表会同时显示可连接和曾配对的离线设备，只有可连接的设备可以开始模拟。")
-        }
-        Card(title: "回放与恢复") {
-            HelpRow(icon: "tray.full", title: "保存多条路线，点击选用", text: "导入后会添加到「我的路线」，下次点击即可使用。可用每条右侧的删除按钮移除软件内副本，原 GPX 不受影响。原文件移动或删除不影响已保存路线。")
-            HelpRow(icon: "play.circle", title: "按配速计算总耗时", text: "默认每公里 5分00秒，手动修改总耗时后会实时显示每公里几分几秒。选用路线时恢复默认配速。播放一次，到达后保持终点；原文件时间戳会被忽略。")
-            HelpRow(icon: "stop.circle", title: "结束后清除", text: "先在记录软件里结束记录，再点「停止并清除」。清除命令成功返回后，还需在手机地图确认真实位置；如果仍残留，重启 iPhone。拔线不保证恢复。")
-            HelpRow(icon: "waveform.path", title: "系统字段的限制", text: "路线接口曾测得非负 speed，但 speedAccuracy 仍可能为 −1，软件模拟来源标记仍存在。第三方 App 是否累计里程取决于其规则，软件不保证。")
-        }
-        Card(title: "资料与本机数据") {
-            HStack(spacing: 16) {
-                Link("打开 GPX 绘制网站", destination: URL(string: "https://gpx.studio/zh/app")!)
-                Button("完整使用说明") { model.openDocumentation() }
-                Button("打开数据目录") { NSWorkspace.shared.open(DeviceService.support) }
+        }.padding(18)
+    }
+    private var routeWorkspace:some View {
+        VStack(spacing:0) {
+            HStack(alignment:.firstTextBaseline) {
+                TypeText(model.route?.name ?? "路线预览",size:ConsoleType.heading).lineLimit(1).truncationMode(.middle)
+                    .help(model.route?.name ?? "路线预览")
+                Spacer(minLength:20)
+                TypeText(model.route.map{String(format:"%.2f km",$0.distance/1000)} ?? "— km",size:ConsoleType.value)
+            }.padding(.horizontal,25).frame(height:58)
+            Rectangle().fill(separator).frame(height:1).padding(.horizontal,22)
+            ZStack {
+                if let session=model.simulation,session.kind == "route",!model.uncertain,let duration=session.duration,duration > 0 {
+                    TimelineView(.periodic(from:.now,by:1)) {context in
+                        InstrumentTrace(route:model.route,progress:min(1,max(0,context.date.timeIntervalSince(session.started)/duration)))
+                    }
+                } else {InstrumentTrace(route:model.route).id(model.selectedRouteID).transition(.opacity)}
             }
-            Text("数据目录保存路线库、日志、当前会话与回放坐标文件。GPX 预览和重采样在本机完成。本软件不直接读取第三方运动 App 的代码或记录。")
-                .font(.caption).foregroundStyle(.secondary)
-            Text("定位诊断是单独的 iPhone App。完整项目源码包内附有其源码；需要通过 Xcode 单独签名安装。").font(.caption).foregroundStyle(.secondary)
+                .padding(.horizontal,22).padding(.top,16).padding(.bottom,6)
+        }.frame(maxWidth:.infinity,maxHeight:.infinity)
+    }
+    private var playbackDeck:some View {
+        HStack(alignment:.center,spacing:0) {
+            VStack(alignment:.leading,spacing:10) {
+                HStack(alignment:.center,spacing:24) {
+                    VStack(alignment:.leading,spacing:8) {
+                        TypeText("时长",size:ConsoleType.body).foregroundStyle(dim)
+                        LatinInput(text:$model.durationText,size:ConsoleType.timer,placeholder:"00:00",label:"回放时长，分和秒或总秒数",onFocusChange:{focus(.duration,$0)})
+                            .frame(height:35)
+                            .transaction {$0.animation=nil}
+                            .padding(.horizontal,14).padding(.vertical,7).frame(width:156)
+                            .modifier(InputFeedback(focused:focusedInput == .duration,invalid:model.duration == nil && model.route != nil && model.paceDraft == nil))
+                            .disabled(model.route==nil || model.busy || model.simulation != nil).accessibilityLabel("回放时长，分和秒或总秒数")
+                    }
+                    Rectangle().fill(separator).frame(width:1,height:54)
+                    paceEditor
+                    Rectangle().fill(separator).frame(width:1,height:54)
+                    metric("速度",model.speed.map{String(format:"%.1f km/h",$0)} ?? "—")
+                }
+                HStack {
+                    Button {model.resetDuration()} label:{HStack(spacing:5){ConsoleIcon(glyph:.reset,size:14);TypeText("重置配速",size:ConsoleType.label)}}.buttonStyle(QuietPressStyle()).foregroundStyle(dim).disabled(model.route == nil || model.busy || model.simulation != nil)
+                    Spacer()
+                    if let message=model.timingInputError {TypeText(message,size:ConsoleType.label).foregroundStyle(.orange).fixedSize(horizontal:false,vertical:true)}
+                }
+            }.frame(width:538,alignment:.leading)
+            ZStack {
+                if let session=routeSession {
+                    RoutePlaybackProgress(session:session).transition(.opacity)
+                }
+            }.frame(maxWidth:.infinity).padding(.horizontal,24)
+                .animation(ConsoleMotion.change(reduced),value:routeSession != nil)
+            VStack(spacing:4) {
+                Button {
+                    Task {if routeSession != nil {_=await model.clear()} else {await model.startRoute()}}
+                } label:{
+                    HStack {
+                        ConsoleIcon(glyph:routeSession == nil ? .play:.stop,size:17)
+                        TypeText(routeSession == nil ? "开始回放":"停止并清除",size:ConsoleType.item)
+                    }.foregroundStyle(.black).id(routeSession != nil).transition(.opacity)
+                        .frame(width:112,height:36)
+                        .animation(ConsoleMotion.change(reduced),value:routeSession != nil)
+                }
+                    .buttonStyle(.borderedProminent)
+                    .disabled(routeSession != nil ? model.busy:(!model.canStartRoute || model.route == nil || model.duration == nil))
+                    .help(routeSession == nil ? "将路线发送到所选 iPhone":"停止回放并清除所选设备模拟定位")
+                Button {navigate(.setup)} label:{TypeText("检查环境",size:ConsoleType.label).frame(width:136,height:28)}
+                    .buttonStyle(QuietTextStyle()).help("查看环境与设备准备")
+            }
+        }.frame(maxWidth:.infinity,alignment:.leading).padding(.horizontal,26).padding(.vertical,20)
+    }
+    private var routeSession:Simulation? {
+        guard let session=model.simulation,session.kind == "route" else {return nil}
+        return session
+    }
+    private var paceEditor:some View {
+        VStack(alignment:.leading,spacing:8) {
+            TypeText("配速",size:ConsoleType.body).foregroundStyle(dim)
+            HStack(spacing:6) {
+                LatinInput(text:Binding(get:{model.paceInputText},set:{model.setPaceInput($0)}),
+                           size:ConsoleType.value,placeholder:"5:00",label:"每公里配速，分和秒",onFocusChange:{focus(.pace,$0)})
+                    .frame(height:35)
+                    .transaction {$0.animation=nil}
+                TypeText("/km",size:ConsoleType.small).foregroundStyle(dim)
+                    .fixedSize()
+            }.padding(.horizontal,14).padding(.vertical,7).frame(width:156)
+                .modifier(InputFeedback(focused:focusedInput == .pace,invalid:model.paceInputInvalid))
+                .disabled(model.route==nil || model.busy || model.simulation != nil).help("每公里分:秒，例如 5:30；修改后自动计算时长")
         }
-        Text("定位控制台 1.3.0 Beta 1 · Apple Silicon · 需要兼容的完整 Xcode").font(.caption).foregroundStyle(.secondary)
+    }
+    private func metric(_ title:String,_ value:String)->some View {
+        VStack(alignment:.leading,spacing:8) {
+            TypeText(title,size:ConsoleType.body).foregroundStyle(dim)
+            TypeText(value,size:ConsoleType.value).lineLimit(1).minimumScaleFactor(0.8)
+                .frame(height:49,alignment:.leading)
+        }.frame(minWidth:128,alignment:.leading)
+    }
+    private func auxiliaryPage(_ page:Page)->some View {
+        ScrollView {
+            VStack(alignment:.leading,spacing:22) {
+                switch page {
+                case .home: HomePanel()
+                case .setup: EnvironmentPanel()
+                case .logs: LogsPanel()
+                case .help: HelpPanel()
+                case .coordinate:
+                    TypeText("固定定位",size:ConsoleType.page)
+                    HStack(spacing:30) {
+                        field("纬度",input:.latitude,value:$model.latitude,prompt:"30.000000")
+                        field("经度",input:.longitude,value:$model.longitude,prompt:"120.000000")
+                    }.disabled(model.busy || model.simulation != nil)
+                    Button {Task {await model.startCoordinate()}} label:{TypeText("应用固定坐标",size:ConsoleType.item).foregroundStyle(.black)}
+                        .buttonStyle(.borderedProminent).disabled(!model.canStart)
+                    TypeText("使用十进制度数。应用后会保持固定位置，结束时请停止并清除。",size:ConsoleType.body).foregroundStyle(dim)
+                    if !model.canStart && model.simulation == nil {
+                        Button {navigate(.setup)} label:{TypeText("检查环境与设备准备",size:ConsoleType.body).foregroundStyle(paleGold)}.buttonStyle(.bordered)
+                    }
+                case .route: EmptyView()
+                }
+            }.padding(38).frame(maxWidth:.infinity,alignment:.topLeading)
+        }.frame(maxWidth:.infinity,maxHeight:.infinity,alignment:.topLeading)
+    }
+    private func field(_ title:String,input:InputFocus,value:Binding<String>,prompt:String)->some View {
+        VStack(alignment:.leading,spacing:12) {
+            TypeText(title,size:ConsoleType.item).foregroundStyle(dim)
+            LatinInput(text:value,size:ConsoleType.page,placeholder:prompt,label:title,onFocusChange:{focus(input,$0)})
+                .frame(height:30).transaction {$0.animation=nil}.padding(8)
+                .background(Color.white.opacity(0.04),in:RoundedRectangle(cornerRadius:5))
+                .modifier(InputFeedback(focused:focusedInput == input,idle:separator))
+        }
     }
 }
 
-private struct HelpRow: View {
-    let icon: String, title: String, text: String
-    var body: some View {
-        HStack(alignment: .top, spacing: 14) {
-            Image(systemName: icon).font(.title3).foregroundStyle(teal).frame(width: 26)
-            VStack(alignment: .leading, spacing: 5) {
-                Text(title).font(.subheadline.weight(.semibold))
-                Text(text).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+struct InstrumentTrace:View {
+    let route:Route?
+    var progress:Double? = nil
+    var body:some View {
+        GeometryReader {g in
+            Canvas {context,size in
+                let frame=CGRect(x:65,y:18,width:max(1,size.width-84),height:max(1,size.height-61))
+                var grid=Path()
+                for i in 0...24 {let x=frame.minX+CGFloat(i)/24*frame.width;grid.move(to:CGPoint(x:x,y:frame.minY));grid.addLine(to:CGPoint(x:x,y:frame.maxY))}
+                for i in 0...16 {let y=frame.minY+CGFloat(i)/16*frame.height;grid.move(to:CGPoint(x:frame.minX,y:y));grid.addLine(to:CGPoint(x:frame.maxX,y:y))}
+                context.stroke(grid,with:.color(.white.opacity(0.045)),lineWidth:0.6)
+                var axes=Path();axes.move(to:CGPoint(x:frame.minX,y:frame.minY));axes.addLine(to:CGPoint(x:frame.minX,y:frame.maxY));axes.addLine(to:CGPoint(x:frame.maxX,y:frame.maxY))
+                context.stroke(axes,with:.color(paper.opacity(0.65)),lineWidth:0.7)
+                guard let route else {return}
+                let samples=route.points.count <= 1000 ? route.points:(0..<1000).map {route.point(at:Double($0)/999)}
+                let origin=samples[0].longitude
+                func longitude(_ point:Point)->Double {
+                    var delta=point.longitude-origin
+                    if delta > 180 {delta -= 360};if delta < -180 {delta += 360}
+                    return origin+delta
+                }
+                let minLon=samples.map(longitude).min()!,maxLon=samples.map(longitude).max()!
+                let minLat=samples.map(\.latitude).min()!,maxLat=samples.map(\.latitude).max()!
+                let lonMid=(minLon+maxLon)/2,latMid=(minLat+maxLat)/2,cosLat=max(0.01,cos(latMid * .pi/180))
+                let inset=min(35,frame.height*0.10)
+                let scale=min((frame.width-inset*2)/max(0.000001,(maxLon-minLon)*cosLat),(frame.height-inset*2)/max(0.000001,maxLat-minLat))
+                func project(_ p:Point)->CGPoint {CGPoint(x:frame.midX+(longitude(p)-lonMid)*cosLat*scale,y:frame.midY-(p.latitude-latMid)*scale)}
+                let plot=samples.map(project)
+                var trace=Path();trace.addLines(plot)
+                context.stroke(trace,with:.color(gold),style:StrokeStyle(lineWidth:2.5,lineCap:.round,lineJoin:.round))
+                if let progress {
+                    let point=project(route.point(at:progress))
+                    context.fill(Path(ellipseIn:CGRect(x:point.x-5,y:point.y-5,width:10,height:10)),with:.color(paper))
+                    context.draw(ConsoleFonts.text("计划位置",size:ConsoleType.small).foregroundColor(paper),at:CGPoint(x:frame.maxX,y:frame.minY+8),anchor:.trailing)
+                }
+                for i in 0...2 {
+                    let fraction=CGFloat(i)/2,x=frame.minX+fraction*frame.width,y=frame.minY+fraction*frame.height
+                    let rawLon=lonMid+Double((x-frame.midX)/scale)/cosLat
+                    let lon=(rawLon+540).truncatingRemainder(dividingBy:360)-180
+                    let lat=latMid-Double((y-frame.midY)/scale)
+                    context.draw(ConsoleFonts.text(String(format:"%.4f°",lon),size:ConsoleType.caption).foregroundColor(dim),at:CGPoint(x:x,y:frame.maxY+20),anchor:i==0 ? .leading:(i==2 ? .trailing:.center))
+                    context.draw(ConsoleFonts.text(String(format:"%.4f°",lat),size:ConsoleType.caption).foregroundColor(dim),at:CGPoint(x:frame.minX-8,y:y),anchor:.trailing)
+                }
+                for i in 0...24 {
+                    let x=frame.minX+CGFloat(i)/24*frame.width
+                    var tick=Path();tick.move(to:CGPoint(x:x,y:frame.maxY));tick.addLine(to:CGPoint(x:x,y:frame.maxY-(i%4==0 ? 7:3)))
+                    context.stroke(tick,with:.color(paper.opacity(0.6)),lineWidth:0.7)
+                }
+                for (index,p) in [plot.first!,plot.last!].enumerated() {
+                    let close=hypot(plot.first!.x-plot.last!.x,plot.first!.y-plot.last!.y)<24
+                    let point=CGPoint(x:p.x+(close ? (index==0 ? -11:11):0),y:p.y)
+                    let dot=Path(ellipseIn:CGRect(x:point.x-10,y:point.y-10,width:20,height:20))
+                    context.fill(dot,with:.color(index==0 ? gold:graphite));context.stroke(dot,with:.color(gold),lineWidth:1)
+                    context.draw(ConsoleFonts.text(index==0 ? "起":"终",size:ConsoleType.caption).foregroundColor(index==0 ? graphite:gold),at:point)
+                }
             }
-        }
+            if route == nil {TypeText("导入 GPX 预览轨迹",size:ConsoleType.bodyHeading).foregroundStyle(dim).frame(width:g.size.width,height:g.size.height)}
+        }.accessibilityLabel("路线轨迹预览")
     }
 }

@@ -1,14 +1,19 @@
 import SwiftUI
 import AppKit
 
-@main struct LocationConsoleApp: App {
+@main struct BifrostApp: App {
     @NSApplicationDelegateAdaptor(ConsoleDelegate.self) var delegate
     @StateObject private var model = AppModel.shared
+    init() {
+        ConsoleFonts.register()
+        NSApplication.shared.applicationIconImage=ConsoleArtwork.applicationIcon
+    }
     var body: some Scene {
-        Window("定位控制台", id: "main") {
-            ConsoleView().environmentObject(model).frame(minWidth: 940, minHeight: 680)
+        Window(AppIdentity.name, id: "main") {
+            ConsoleView().environmentObject(model).frame(minWidth: 1120, minHeight: 700)
         }
-        .defaultSize(width: 1120, height: 820)
+        .defaultSize(width: 1360, height: 860)
+        .windowStyle(.hiddenTitleBar)
         .commands {
             CommandGroup(replacing: .newItem) {
                 Button("导入 GPX…") { model.importGPX() }.keyboardShortcut("o").disabled(model.busy || model.simulation != nil)
@@ -24,7 +29,7 @@ import AppKit
                     .disabled(model.busy || (model.simulation == nil && model.selectedPhone == nil))
             }
             CommandGroup(replacing: .help) {
-                Button("定位控制台帮助") { model.page = .help }
+                Button("\(AppIdentity.name)帮助") { model.page = .help }
                 Button("完整使用说明") { model.openDocumentation() }
             }
         }

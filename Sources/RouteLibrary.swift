@@ -20,9 +20,15 @@ struct RouteLibraryDocument: Codable {
 }
 
 struct RouteLibraryStore {
-    private let catalog = DeviceService.support.appendingPathComponent("route-library.json")
-    private let directory = DeviceService.support.appendingPathComponent("SavedRoutes", isDirectory: true)
-    private let legacy = DeviceService.support.appendingPathComponent("last-route.json")
+    private let catalog:URL
+    private let directory:URL
+    private let legacy:URL
+
+    init(root:URL = DeviceService.support) {
+        catalog=root.appendingPathComponent("route-library.json")
+        directory=root.appendingPathComponent("SavedRoutes",isDirectory:true)
+        legacy=root.appendingPathComponent("last-route.json")
+    }
 
     func load() throws -> RouteLibraryDocument {
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
@@ -55,7 +61,37 @@ struct RouteLibraryStore {
     }
 
     func read(_ entry: SavedRoute) throws -> Route {
-        try readRoute(at: file(for: entry.id))
+        // The catalog owns the display name. Coordinate copies and their import
+        // fingerprint stay unchanged, so re-import still finds the same route.
+        try readRoute(at: file(for: entry.id)).renamed(to:entry.name)
+    }
+
+    static let routeNameLimit=80
+    static func validatedName(_ raw:String)throws->String {
+        let name=raw.trimmingCharacters(in:.whitespacesAndNewlines)
+        guard !name.isEmpty else {throw ConsoleError("请输入路线名称。")}
+        guard name.count <= routeNameLimit else {throw ConsoleError("路线名称最多 80 个字符。")}
+        guard !name.contains(where:{$0.isNewline || $0 == "\t"}),
+              !name.unicodeScalars.contains(where:{$0.value < 32 || $0.value == 127}) else {
+            throw ConsoleError("路线名称不能包含换行、制表符或控制字符。")
+        }
+        return name
+    }
+
+    func renaming(_ id:UUID,to rawName:String,in original:RouteLibraryDocument)throws->RouteLibraryDocument {
+        let name=try Self.validatedName(rawName)
+        guard let index=original.routes.firstIndex(where:{$0.id == id}) else {
+            throw ConsoleError("这条路线已不存在，请重新选择。")
+        }
+        let entry=original.routes[index]
+        guard name != entry.name else {return original}
+        var updated=original
+        updated.routes[index]=SavedRoute(id:entry.id,name:name,distance:entry.distance,
+            pointCount:entry.pointCount,importedAt:entry.importedAt,fingerprint:entry.fingerprint)
+        // Single atomic catalog write: an I/O failure cannot partially rename
+        // the coordinate copy or change selection and import identity.
+        try save(updated)
+        return updated
     }
 
     func adding(_ route: Route, to original: RouteLibraryDocument) throws -> RouteLibraryDocument {
