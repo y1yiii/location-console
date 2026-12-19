@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/danielpaulus/go-ios/ios"
 	"github.com/danielpaulus/go-ios/ios/imagemounter"
@@ -25,6 +26,7 @@ type Device struct {
 }
 
 type Event struct {
+	At        time.Time      `json:"at"`
 	Type      string         `json:"type"`
 	Code      string         `json:"code,omitempty"`
 	Devices   []Device       `json:"devices,omitempty"`
@@ -51,6 +53,8 @@ func errorCode(err error) string {
 		{[]string{"password", "locked", "trust", "pairing", "pair record", "pairrecord", "invalidhostid"}, "unlock_or_trust"},
 		{[]string{"developer", "instruments", "dtservicehub", "image"}, "developer_service_unavailable"},
 		{[]string{"version_unsupported"}, "ios_version_unsupported"},
+		{[]string{"coredevice_request_rejected"}, "native_location_rejected"},
+		{[]string{"coredevice_reply"}, "native_location_reply_unrecognized"},
 		{[]string{"deadline", "timeout", "timed out"}, "device_timeout"},
 		{[]string{"eof", "connection reset", "broken pipe"}, "device_disconnected"},
 		{[]string{"no ios devices", "not found", "no such file", "refused", "usbmux", "connectex"}, "device_connection_unavailable"},
@@ -90,7 +94,7 @@ func (l *dvtLocation) Close() {
 	}
 }
 
-func openLocation(ctx context.Context, id, root string) (Location, func(), error) {
+func openLocation(ctx context.Context, id, root, backend string) (Location, func(), error) {
 	device, err := ios.GetDevice(id)
 	if err != nil {
 		return nil, nil, err
@@ -144,6 +148,14 @@ func openLocation(ctx context.Context, id, root string) (Location, func(), error
 		return nil, nil, err
 	}
 	device.Rsd = provider
+	if backend == "coredevice" {
+		location := &coreDeviceLocation{device: device}
+		if err := location.invoke("availablelocationscenarios", map[string]interface{}{}); err != nil {
+			cleanup()
+			return nil, nil, err
+		}
+		return location, cleanup, nil
+	}
 	service, err := instruments.NewLocationSimulationService(device)
 	if err != nil {
 		cleanup()
@@ -152,7 +164,7 @@ func openLocation(ctx context.Context, id, root string) (Location, func(), error
 	return &dvtLocation{service: service}, cleanup, nil
 }
 
-func runWorker(mode, id, root string) int {
+func runWorker(mode, id, root, backend string) int {
 	// Dependency logging can contain identifying values. Suppress it at the
 	// process boundary; report classified errors rather than exporting raw logs.
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
@@ -160,7 +172,7 @@ func runWorker(mode, id, root string) int {
 	ios.SetLogger(logger)
 	encoder := json.NewEncoder(os.Stdout)
 	var emitMu sync.Mutex
-	emit := func(e Event) { emitMu.Lock(); defer emitMu.Unlock(); _ = encoder.Encode(e) }
+	emit := func(e Event) { emitMu.Lock(); defer emitMu.Unlock(); e.At = time.Now().UTC(); _ = encoder.Encode(e) }
 	if mode == "scan" {
 		devices, diagnostic, err := scanDevices()
 		if err != nil {
@@ -231,7 +243,7 @@ func runWorker(mode, id, root string) int {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	go func() { <-disconnected; cancel() }()
-	location, cleanup, err := openLocation(ctx, id, root)
+	location, cleanup, err := openLocation(ctx, id, root, backend)
 	if err != nil {
 		emit(Event{Type: "error", Code: errorCode(err)})
 		return 1

@@ -33,12 +33,16 @@ func workerEnvironment(environ []string) []string {
 	return result
 }
 
-func startWorker(mode, id, root string) (*workerClient, error) {
+func startWorker(mode, id, root string, backend ...string) (*workerClient, error) {
 	executable, err := os.Executable()
 	if err != nil {
 		return nil, err
 	}
-	cmd := exec.Command(executable, "--worker", mode, "--device", id, "--data-dir", root)
+	args := []string{"--worker", mode, "--device", id, "--data-dir", root}
+	if len(backend) > 0 {
+		args = append(args, "--backend", backend[0])
+	}
+	cmd := exec.Command(executable, args...)
 	cmd.Env = workerEnvironment(os.Environ())
 	cmd.Stderr = io.Discard
 	input, err := cmd.StdinPipe()

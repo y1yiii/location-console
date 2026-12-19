@@ -49,6 +49,8 @@ jobs:
           $probe = Get-ChildItem ../dist/windows-probe -Filter BifrostProbe.exe -Recurse | Select-Object -First 1
           & $probe.FullName --self-test
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & $probe.FullName --backend coredevice --self-test
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Upload Windows test package
         if: runner.os == 'Windows'
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4

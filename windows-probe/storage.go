@@ -10,7 +10,7 @@ import (
 	"time"
 )
 
-const probeVersion = "0.1.1"
+const probeVersion = "0.2.0"
 const backendVersion = "go-ios v1.3.2"
 
 var buildCommit = "local"
@@ -19,7 +19,18 @@ type Session struct {
 	Schema      int       `json:"schema"`
 	DeviceID    string    `json:"device_id"`
 	Kind        string    `json:"kind"`
+	Backend     string    `json:"backend,omitempty"`
 	RequestedAt time.Time `json:"requested_at"`
+}
+
+func sessionBackend(requested string, pending *Session) string {
+	if pending == nil {
+		return requested
+	}
+	if pending.Backend == "" {
+		return "dvt"
+	}
+	return pending.Backend
 }
 
 func writeAtomic(path string, data []byte) error {
@@ -69,6 +80,9 @@ func loadSession(root string) (*Session, error) {
 	if len(data) > 4096 || json.Unmarshal(data, &session) != nil || session.Schema != 1 ||
 		!regexp.MustCompile(`^[A-Za-z0-9-]{1,128}$`).MatchString(session.DeviceID) ||
 		(session.Kind != "point" && session.Kind != "route") || session.RequestedAt.IsZero() {
+		return nil, fmt.Errorf("session_file_invalid")
+	}
+	if session.Backend != "" && session.Backend != "dvt" && session.Backend != "coredevice" {
 		return nil, fmt.Errorf("session_file_invalid")
 	}
 	return &session, nil

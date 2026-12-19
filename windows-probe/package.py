@@ -82,12 +82,18 @@ def main():
     if (goroot / 'PATENTS').exists():
         shutil.copy2(goroot / 'PATENTS', licenses / 'Go-PATENTS.txt')
     shutil.copy2(ROOT.parent / 'LICENSE', directory / 'LICENSE.txt')
-    shutil.copy2(ROOT / 'README.md', directory / '使用说明.md')
+    readme=(ROOT / 'README.md').read_text(encoding='utf-8').replace('../docs/WINDOWS-SPEED-RESEARCH.md','研究说明.md')
+    (directory / '使用说明.md').write_text(readme,encoding='utf-8')
+    research=(ROOT.parent / 'docs/WINDOWS-SPEED-RESEARCH.md').read_text(encoding='utf-8').replace('../windows-probe/COREDEVICE-NOTICES.md','COREDEVICE-NOTICES.md')
+    (directory / '研究说明.md').write_text(research,encoding='utf-8')
+    shutil.copy2(ROOT / 'COREDEVICE-NOTICES.md', directory / 'COREDEVICE-NOTICES.md')
     if target_os == 'windows':
         (directory / '启动验证工具.cmd').write_bytes(
             b'@echo off\r\nchcp 65001 >nul\r\ncd /d "%~dp0"\r\n"%~dp0BifrostProbe.exe"\r\necho.\r\npause\r\n')
         (directory / '仅检查连接.cmd').write_bytes(
             b'@echo off\r\nchcp 65001 >nul\r\ncd /d "%~dp0"\r\n"%~dp0BifrostProbe.exe" --diagnose\r\necho.\r\npause\r\n')
+        (directory / '原生路线速度验证.cmd').write_bytes(
+            b'@echo off\r\nchcp 65001 >nul\r\ncd /d "%~dp0"\r\n"%~dp0BifrostProbe.exe" --backend coredevice\r\necho.\r\npause\r\n')
     metadata = {'probe_version': version, 'commit': args.commit, 'target': f'{target_os}/{target_arch}',
                 'go': go('version'), 'backend': 'go-ios v1.3.2', 'device_validation': 'not_performed_by_build',
                 'executable_sha256': hashlib.sha256(executable.read_bytes()).hexdigest(), 'modules': manifest}

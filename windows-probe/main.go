@@ -26,6 +26,7 @@ type app struct {
 	invalidState bool
 	client       *workerClient
 	status       string
+	backend      string
 }
 
 func message(code string) string {
@@ -54,6 +55,10 @@ func message(code string) string {
 		return "已完成设备检查，但没有确认可用的 USB iPhone；请导出报告查看读取阶段。"
 	case "device_disconnected":
 		return "读取设备时连接被关闭。请保持手机解锁，重新插线并确认信任后重试。"
+	case "native_location_rejected":
+		return "手机拒绝了原生 CoreDevice 定位请求。请导出报告；工具不会自动改用 DVT 来掩盖差异。"
+	case "native_location_reply_unrecognized":
+		return "原生定位服务回复未能确认，请停止并清除后导出报告。"
 	case "device_timeout":
 		return "设备操作超时；若曾发送定位，请保留恢复记录并使用停止清除。"
 	case "operation_interrupted":
@@ -71,6 +76,13 @@ func safeLabel(value, pattern string) string {
 }
 
 func (a *app) record(event Event) {
+	at := event.At
+	if at.IsZero() {
+		at = time.Now().UTC()
+	}
+	add := func(action, result, code string, stats *PlaybackStats) {
+		a.report.Records = append(a.report.Records, Record{At: at, Action: action, Result: result, Code: code, Stats: stats})
+	}
 	if d := event.Discovery; d != nil {
 		result := "enumerated"
 		if !d.Enumerated {
@@ -79,7 +91,7 @@ func (a *app) record(event Event) {
 		if d.InfoFailures > 0 {
 			result = "device_info_failed"
 		}
-		a.report.Records = append(a.report.Records, Record{At: time.Now().UTC(), Action: "discovery", Result: result, Code: event.Code, Discovery: d})
+		a.report.Records = append(a.report.Records, Record{At: at, Action: "discovery", Result: result, Code: event.Code, Discovery: d})
 	}
 	switch event.Type {
 	case "error":
@@ -91,18 +103,18 @@ func (a *app) record(event Event) {
 		if event.Stats.Samples > 0 {
 			stats = &event.Stats
 		}
-		a.report.add("device", "error", event.Code, stats)
+		add("device", "error", event.Code, stats)
 	case "accepted":
 		a.status = "请求已接受；手机效果需另行观察"
-		a.report.add("location", "accepted", "", nil)
+		add("location", "accepted", "", nil)
 	case "completed":
 		a.status = "计划回放已结束，仍需停止清除"
-		a.report.add("route", "planned_complete", "", &event.Stats)
+		add("route", "planned_complete", "", &event.Stats)
 	case "cleared":
-		a.report.add("clear", "command_succeeded", "", &event.Stats)
+		add("clear", "command_succeeded", "", &event.Stats)
 	case "ready":
 		a.status = "开发连接已建立"
-		a.report.add("connect", "ready", "", nil)
+		add("connect", "ready", "", nil)
 	}
 }
 
@@ -239,7 +251,7 @@ func (a *app) connect(ctx context.Context) error {
 	a.report.Model = safeLabel(a.selected.Model, `^iPhone[0-9,]{1,20}$`)
 	a.report.IOS = safeLabel(a.selected.Version, `^[0-9.]{1,25}$`)
 	fmt.Println("正在建立开发连接，请保持 iPhone 解锁…")
-	c, err := startWorker("connect", a.selected.ID, a.root)
+	c, err := startWorker("connect", a.selected.ID, a.root, a.backend)
 	if err != nil {
 		return err
 	}
@@ -267,7 +279,7 @@ func (a *app) start(kind string) error {
 	if answer != "START" {
 		return nil
 	}
-	session := Session{Schema: 1, DeviceID: a.selected.ID, Kind: kind, RequestedAt: time.Now().UTC()}
+	session := Session{Schema: 1, DeviceID: a.selected.ID, Kind: kind, Backend: a.backend, RequestedAt: time.Now().UTC()}
 	// Persist before dispatch, so a crash or failed first response cannot lose
 	// the device that may still require recovery.
 	if err := saveSession(a.root, session); err != nil {
@@ -347,6 +359,7 @@ func (a *app) export() error {
 
 func (a *app) run() {
 	fmt.Printf("Bifrost Windows 验证工具 %s · %s\n", probeVersion, backendVersion)
+	fmt.Println("当前后端：", a.backend)
 	fmt.Println("此版仅用于设备能力验证。报告不会测量手机的实际速度或真实位置恢复。")
 	if a.pending != nil || a.invalidState {
 		fmt.Println("检测到未清除/无法读取的恢复记录。请连接原手机，使用 5 停止并清除。")
@@ -421,7 +434,12 @@ func main() {
 	diagnose := flag.Bool("diagnose", false, "read-only USB diagnosis, then export a report")
 	selfTest := flag.Bool("self-test", false, "offline self-check; never accesses devices")
 	version := flag.Bool("version", false, "print version")
+	backend := flag.String("backend", "dvt", "dvt or coredevice (experimental native route with speed)")
 	flag.Parse()
+	if *backend != "dvt" && *backend != "coredevice" {
+		fmt.Println("未知后端，仅支持 dvt / coredevice。")
+		os.Exit(1)
+	}
 	if *version {
 		fmt.Printf("BifrostProbe %s (%s) / %s\n", probeVersion, buildCommit, backendVersion)
 		return
@@ -442,7 +460,7 @@ func main() {
 		*root = filepath.Join(config, "BifrostProbe")
 	}
 	if *worker != "" {
-		os.Exit(runWorker(*worker, *device, *root))
+		os.Exit(runWorker(*worker, *device, *root, *backend))
 	}
 	lock, err := net.Listen("tcp4", "127.0.0.1:48186")
 	if err != nil {
@@ -464,9 +482,11 @@ func main() {
 			}
 		}
 	}()
-	a := &app{root: *root, ctx: ctx, input: lines, report: newReport(), status: "尚未连接"}
+	a := &app{root: *root, ctx: ctx, input: lines, report: newReport(), status: "尚未连接", backend: *backend}
 	a.pending, err = loadSession(*root)
 	a.invalidState = err != nil
+	a.backend = sessionBackend(a.backend, a.pending)
+	a.report.Backend = backendVersion + " / " + a.backend
 	if *diagnose {
 		devices, err := a.discover(ctx)
 		if err != nil {

@@ -46,6 +46,9 @@ type PlaybackStats struct {
 // stale positions instead of bursting them; this remains coordinate streaming,
 // and makes no claim about the device's CLLocation.speed.
 func playback(location Location, seconds float64, stop <-chan struct{}, accepted func()) (PlaybackStats, error) {
+	if native, ok := location.(nativeRouteRunner); ok {
+		return nativePlayback(native, seconds, stop, accepted)
+	}
 	var stats PlaybackStats
 	if !validDuration(seconds) {
 		return stats, fmt.Errorf("invalid_duration")
