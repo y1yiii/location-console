@@ -1,0 +1,165 @@
+package main
+
+import (
+	"encoding/json"
+	"io"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+)
+
+const desktopGPX = `<gpx version="1.1"><trk><name>湖畔 &amp; 路线</name><trkseg><trkpt lat="31.2304" lon="121.4737"/><trkpt lat="31.2331" lon="121.4737"/></trkseg></trk></gpx>`
+
+func TestDesktopGPXValidationAndDurableRouteEdits(t *testing.T) {
+	root := t.TempDir()
+	d := newDesktopController(root)
+	if _, err := d.dispatch(DesktopRequest{Action: "import", Name: "test.gpx", Text: desktopGPX}); err != nil {
+		t.Fatal(err)
+	}
+	route := d.route()
+	id := route.ID
+	if route.Name != "湖畔 & 路线" || len(route.Points) != 2 || route.Distance < 299 || route.Distance > 301 {
+		t.Fatal("incorrect imported route")
+	}
+	for _, r := range []DesktopRequest{{Action: "rename", ID: id, Name: " 晨跑 · 路线 "}, {Action: "duration", ID: id, Seconds: 600}} {
+		if _, err := d.dispatch(r); err != nil {
+			t.Fatal(err)
+		}
+	}
+	reopened := newDesktopController(root)
+	if reopened.route().Name != "晨跑 · 路线" || reopened.route().Duration != 600 {
+		t.Fatal("lost edits on reopen")
+	}
+	if _, err := d.dispatch(DesktopRequest{Action: "delete", ID: id}); err != nil {
+		t.Fatal(err)
+	}
+	if d.route() != nil || len(d.library.Routes) != 0 {
+		t.Fatal("route remains selected")
+	}
+	if _, err := os.Stat(filepath.Join(root, "deleted-routes", id+".json")); err != nil {
+		t.Fatal("deleted copy not retained")
+	}
+	for _, bad := range []string{`<!DOCTYPE x><gpx/>`, `<gpx><trkpt lat="NaN" lon="1"/></gpx>`, `<gpx><trkpt lat="91" lon="1"/></gpx>`, `<gpx><trkpt lat="1" lon="1"/></gpx>`} {
+		if _, err := importDesktopGPX(bad, "bad.gpx"); err == nil {
+			t.Fatal("bad route accepted")
+		}
+	}
+	for _, name := range []string{" ", "a\nb", strings.Repeat("路", 81)} {
+		if _, err := routeName(name); err == nil {
+			t.Fatal("bad route name accepted")
+		}
+	}
+}
+func TestDesktopStartPersistsRecoveryBeforeCustomRouteDispatch(t *testing.T) {
+	d := newDesktopController(t.TempDir())
+	_, err := d.dispatch(DesktopRequest{Action: "import", Name: "test.gpx", Text: desktopGPX})
+	if err != nil {
+		t.Fatal(err)
+	}
+	c, _ := fakeClient(Event{})
+	c.events = make(chan Event, 2)
+	reader, writer := io.Pipe()
+	c.input = writer
+	defer reader.Close()
+	defer writer.Close()
+	requests := make(chan Request, 1)
+	go func() {
+		var r Request
+		_ = json.NewDecoder(reader).Decode(&r)
+		requests <- r
+		c.events <- Event{Type: "accepted", At: time.Now().UTC()}
+	}()
+	d.a.client = c
+	d.a.selected = &Device{ID: "test-phone"}
+	if _, err := d.dispatch(DesktopRequest{Action: "start"}); err != nil {
+		t.Fatal(err)
+	}
+	saved, err := loadSession(d.a.root)
+	if err != nil || saved == nil || saved.Backend != "coredevice" || d.active == nil {
+		t.Fatal("lost recovery")
+	}
+	request := <-requests
+	if len(request.Points) != 2 || request.Seconds != d.route().Duration {
+		t.Fatal("custom route not dispatched")
+	}
+	if _, err := d.dispatch(DesktopRequest{Action: "rename", ID: d.route().ID, Name: "blocked"}); err == nil {
+		t.Fatal("edited active route")
+	}
+	d.record(Event{Type: "cleared"})
+	if d.a.pending != nil || d.active != nil || d.snapshot().Recovery {
+		t.Fatal("automatic clear did not retire UI session")
+	}
+}
+func TestDesktopCorruptLibraryIsNotOverwritten(t *testing.T) {
+	root := t.TempDir()
+	p := filepath.Join(root, "desktop-library.json")
+	original := []byte("broken")
+	if err := os.WriteFile(p, original, 0600); err != nil {
+		t.Fatal(err)
+	}
+	d := newDesktopController(root)
+	if d.libraryReady {
+		t.Fatal("corrupt library accepted")
+	}
+	if _, err := d.dispatch(DesktopRequest{Action: "import", Name: "route", Text: desktopGPX}); err == nil {
+		t.Fatal("corrupt catalog overwritten")
+	}
+	data, _ := os.ReadFile(p)
+	if string(data) != "broken" {
+		t.Fatal("original lost")
+	}
+}
+func TestDesktopReportOmitsCustomCoordinatesAndNames(t *testing.T) {
+	d := newDesktopController(t.TempDir())
+	_, _ = d.dispatch(DesktopRequest{Action: "import", Name: "private-name", Text: desktopGPX})
+	path, err := d.dispatch(DesktopRequest{Action: "report"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, _ := os.ReadFile(path)
+	for _, secret := range []string{"31.2304", "121.4737", "湖畔", d.route().ID} {
+		if strings.Contains(string(data), secret) {
+			t.Fatal("private route leaked into report")
+		}
+	}
+}
+
+type customRouteFake struct {
+	fakeNativeLocation
+	custom []Point
+}
+
+func (f *customRouteFake) StartCustomRoute(points []Point, seconds float64) error {
+	f.custom = append([]Point{}, points...)
+	f.routes++
+	f.seconds = seconds
+	return nil
+}
+func TestCustomGPXRouteNaturallyCompletesAndAutoClears(t *testing.T) {
+	t.Parallel()
+	f := &customRouteFake{}
+	requests := make(chan Request)
+	disconnected := make(chan struct{})
+	events := make(chan Event, 8)
+	done := make(chan struct{})
+	go func() { serveLocation(f, requests, disconnected, func(e Event) { events <- e }); close(done) }()
+	<-events
+	points := []Point{syntheticPoint(0), syntheticPoint(.4), syntheticPoint(1)}
+	requests <- Request{Action: "play", Seconds: 5, Points: points}
+	for _, want := range []string{"accepted", "completed", "cleared"} {
+		select {
+		case e := <-events:
+			if e.Type != want {
+				t.Fatalf("got %s want %s", e.Type, want)
+			}
+		case <-time.After(10 * time.Second):
+			t.Fatal("custom playback never completed")
+		}
+	}
+	<-done
+	if len(f.custom) != 3 || f.routes != 1 || f.seconds != 5 || f.clears != 1 || len(f.points) != 0 {
+		t.Fatal("custom route bypassed native playback or cleanup")
+	}
+}

@@ -1,0 +1,23 @@
+# Windows 首版界面
+
+访问模式：Operate。面向同一位日常使用 Bifrost 的维护者，在 Windows 上导入 GPX、调整时长或配速、选择 USB iPhone、启动与清除回放。
+
+## Direction contract
+
+THESIS：把已验证的设备控制变成可操作的桌面工作台；沿用现有 Mac 版组成，不另做展示网站。
+
+OWN-WORLD：继承 DESIGN.md 的石墨黑、黄色、淡黄色和浅白文字，霞鹜文楷 Light 承载中文，Josefin Sans 300 承载数字和英文。保留原有渐变图标。
+
+STORY：左侧选路线，中部查看真实导入的轨迹，下方编辑时长和配速；右上检查设备，右下执行回放或停止清除。无设备时如实展示未连接。
+
+FIRST VIEWPORT：56px 顶栏、64px 导航、220px 路线库、居中的路线预览、底部参数与操作区域。回放时参数与按钮之间出现计划进度，不增加独立会话卡片。
+
+FORM：seed: none (pinned)。用户此前确认“沿用现有 Mac 版的配色、字体和布局”，并要求“做吧”。导航、固定定位、环境与日志沿用同一系统；浏览器预览明确区分模拟演示与真实设备控制。
+
+FINISH：unreviewed and undocumented is unfinished; this build ends with the finish review, the verdict, DESIGN.md, and every shipping raster carrying its provenance
+
+## 实现与验证边界
+
+Tauri 2 负责窗口与原生文件选择；Go 子进程沿用已测 USB/CoreDevice 连接、显式开始、持久恢复记录和完成后自动清除。界面不获得任意 shell 执行权。路线在本机保存；不向远程地图上传轨迹。
+
+首版交付独立 Windows 安装包与校验和。Mac 保留原 SwiftUI 客户端；本地浏览器用于交互与布局验证。Windows USB 真机、异常拔线与长时回放仍需 Windows 实机验收。进度是计划计时，不能视为手机实测。

@@ -1,6 +1,6 @@
 # Bifrost Windows 开发与验证计划
 
-状态：2026-12-21，第一阶段已在当前 Windows / iOS 27.3 上验证原生路线移动、系统速度、完整终点及清除后非模拟定位；正在修正终点速度残留并补充异常恢复验收。现有 macOS 构建 33 是行为与设计对照。本文不表示完整 Windows 客户端已经可用。
+状态：2026-12-21，当前 Windows / iOS 27.3 已实测原生路线、有效系统速度、完整终点和完成后自动清除，并在后续收到非模拟定位。速度精度、精确位置恢复、异常拔线与长时回放仍需验收。Windows 图形客户端第一版在 [windows-app](../windows-app/README.md) 实现与构建中，现有 macOS 构建 33 保持为行为与设计对照。
 
 设备验证工具位于 [windows-probe/](../windows-probe/README.md)，使用固定版本 go-ios 的库 API，构建为独立可执行文件。Windows 原生构建由 [Bifrost Windows probe 工作流](../.github/workflows/windows-probe.yml) 完成。首轮工具收敛为 iOS 17.5+ 用户态连接；DVT 对照模式的路线和清除使用同一会话，避免旧版 GPX / resetlocation 命令路径的差异。0.2.0 增加一次提交路线和 speed 的 CoreDevice 实验后端，当前设备已测得有效移动速度；0.2.1 增加原生路线完成后自动清除，修正终点静止时保留移动速度的问题，修正后真机行为仍待验证。详见 [速度能力研究](WINDOWS-SPEED-RESEARCH.md)。
 
@@ -16,7 +16,7 @@
 
 - 初始验证目标为 Windows 11 x64、USB、单台 iPhone；记录实际 Windows、iOS 与设备后端版本，再确定支持范围。
 - 保留现有 Mac 客户端及 devicectl 后端。Windows 工作使用独立分支与目录，分平台输出安装包。
-- Windows 界面候选为 Tauri 2 + TypeScript；最终确定前，先解决设备后端可行性。
+- Windows 首版采用 Tauri 2 + TypeScript，沿用 Go 子进程的 USB/CoreDevice 连接、恢复记录和自动清除，通过受限标准输入/输出 IPC 对接，不开放任意 shell 命令。
 - 新前端继承 DESIGN.md 的配色、字体、图标、布局和交互约定。SwiftUI/AppKit 代码不直接作为 Windows 界面实现。
 - 路线与会话定义独立于具体设备工具。设备层报告实际能力与状态，不把“命令已发送”“设备已接受”“手机已到达”混成同一个结果。
 

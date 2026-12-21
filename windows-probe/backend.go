@@ -37,6 +37,8 @@ type Event struct {
 type Request struct {
 	Action  string  `json:"action"`
 	Seconds float64 `json:"seconds,omitempty"`
+	Points  []Point `json:"points,omitempty"`
+	Point   *Point  `json:"point,omitempty"`
 }
 
 // Raw library errors may include device identifiers, addresses or pairing paths.
@@ -228,6 +230,7 @@ func runWorker(mode, id, root, backend string) int {
 	go func() {
 		defer close(disconnected)
 		s := bufio.NewScanner(os.Stdin)
+		s.Buffer(make([]byte, 4096), 8*1024*1024)
 		for s.Scan() {
 			var req Request
 			if json.Unmarshal(s.Bytes(), &req) != nil {
@@ -269,14 +272,22 @@ func serveLocation(location Location, requests <-chan Request, disconnected <-ch
 		case req := <-requests:
 			switch req.Action {
 			case "point":
+				point := syntheticPoint(0)
+				if req.Point != nil {
+					point = *req.Point
+				}
+				if !point.valid() {
+					emit(Event{Type: "error", Code: "invalid_coordinate"})
+					continue
+				}
 				dirty = true // A failed call can have reached the phone.
-				if err := location.Set(syntheticPoint(0)); err != nil {
+				if err := location.Set(point); err != nil {
 					emit(Event{Type: "error", Code: errorCode(err)})
 				} else {
 					emit(Event{Type: "accepted"})
 				}
 			case "play":
-				if !validDuration(req.Seconds) {
+				if (len(req.Points) == 0 && !validDuration(req.Seconds)) || (len(req.Points) > 0 && validateCustomRoute(req.Points, req.Seconds) != nil) {
 					emit(Event{Type: "error", Code: "invalid_duration"})
 					continue
 				}
@@ -287,7 +298,11 @@ func serveLocation(location Location, requests <-chan Request, disconnected <-ch
 				var stats PlaybackStats
 				go func() {
 					var err error
-					stats, err = playback(location, req.Seconds, stop, func() { emit(Event{Type: "accepted"}) })
+					if len(req.Points) > 0 {
+						stats, err = customNativePlayback(location, req.Points, req.Seconds, stop, func() { emit(Event{Type: "accepted"}) })
+					} else {
+						stats, err = playback(location, req.Seconds, stop, func() { emit(Event{Type: "accepted"}) })
+					}
 					result <- err
 					close(done)
 				}()

@@ -1,0 +1,5 @@
+{
+  "name":"bifrost-windows","version":"0.1.0","private":true,"type":"module",
+  "scripts":{"build":"tsc && node scripts/assets.mjs","test":"npm run build && node --test tests/*.test.mjs","tauri":"tauri"},
+  "devDependencies":{"@tauri-apps/cli":"2.13.1","typescript":"7.1.2"}
+}

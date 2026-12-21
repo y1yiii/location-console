@@ -90,20 +90,47 @@ func (l *coreDeviceLocation) StartRoute(seconds float64) error {
 	return l.invoke("startlocationsimulation", input)
 }
 
+func (l *coreDeviceLocation) StartCustomRoute(points []Point, seconds float64) error {
+	if err := validateCustomRoute(points, seconds); err != nil {
+		return err
+	}
+	speed := routeDistance(points) / seconds
+	waypoints := make([]interface{}, 0, len(points))
+	for _, p := range points {
+		waypoints = append(waypoints, map[string]interface{}{"latitude": p.Latitude, "longitude": p.Longitude})
+	}
+	return l.invoke("startlocationsimulation", map[string]interface{}{"waypoints": waypoints, "speed": speed, "pacing": map[string]interface{}{"distance": map[string]interface{}{"_0": speed * 0.5}}})
+}
+
 type nativeRouteRunner interface{ StartRoute(float64) error }
 
 func nativePlayback(location nativeRouteRunner, seconds float64, stop <-chan struct{}, accepted func()) (PlaybackStats, error) {
-	var stats PlaybackStats
 	if !validDuration(seconds) {
-		return stats, fmt.Errorf("invalid_duration")
+		return PlaybackStats{}, fmt.Errorf("invalid_duration")
 	}
+	return runNativePlayback(func() error { return location.StartRoute(seconds) }, seconds, stop, accepted)
+}
+
+func customNativePlayback(location Location, points []Point, seconds float64, stop <-chan struct{}, accepted func()) (PlaybackStats, error) {
+	if err := validateCustomRoute(points, seconds); err != nil {
+		return PlaybackStats{}, err
+	}
+	native, ok := location.(interface{ StartCustomRoute([]Point, float64) error })
+	if !ok {
+		return PlaybackStats{}, fmt.Errorf("native_route_required")
+	}
+	return runNativePlayback(func() error { return native.StartCustomRoute(points, seconds) }, seconds, stop, accepted)
+}
+
+func runNativePlayback(startRoute func() error, seconds float64, stop <-chan struct{}, accepted func()) (PlaybackStats, error) {
+	var stats PlaybackStats
 	select {
 	case <-stop:
 		return stats, nil
 	default:
 	}
 	start := time.Now()
-	if err := location.StartRoute(seconds); err != nil {
+	if err := startRoute(); err != nil {
 		return stats, err
 	}
 	stats.Samples = 1 // One native route request, not one host send per coordinate.

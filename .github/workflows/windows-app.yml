@@ -1,0 +1,81 @@
+name: Bifrost Windows app
+on:
+  workflow_dispatch:
+  push:
+    branches: [codex/windows-probe]
+    paths: ['windows-app/**', 'windows-probe/**', 'Resources/**', '.github/workflows/windows-app.yml']
+permissions:
+  contents: read
+concurrency:
+  group: windows-app-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  build-windows:
+    runs-on: windows-2022
+    timeout-minutes: 45
+    env:
+      RUSTUP_TOOLCHAIN: '1.97.1'
+      CARGO_TERM_COLOR: never
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '24.23.0'
+          cache: npm
+          cache-dependency-path: windows-app/package-lock.json
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16
+        with:
+          go-version: '1.27.5'
+          cache-dependency-path: windows-probe/go.sum
+      - name: Prepare Rust toolchain
+        run: rustup toolchain install 1.97.1 --profile minimal --component rustfmt
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            windows-app/src-tauri/target
+          key: windows-bifrost-rust-1.97.1-${{ hashFiles('windows-app/src-tauri/Cargo.lock') }}
+          restore-keys: windows-bifrost-rust-1.97.1-
+      - name: Check device engine offline
+        working-directory: windows-probe
+        run: |
+          go mod verify
+          go test -mod=readonly -count=1 ./...
+          go vet ./...
+      - name: Frontend and model checks
+        working-directory: windows-app
+        run: |
+          npm ci --ignore-scripts
+          npm test
+      - name: Stage device engine and license notices
+        working-directory: windows-app
+        run: |
+          python scripts/prepare_engine.py --commit ${{ github.sha }}
+          python scripts/collect_rust_licenses.py
+      - name: Rust checks
+        working-directory: windows-app/src-tauri
+        run: |
+          cargo fmt --check
+          cargo check --locked
+      - name: Build Windows installer
+        working-directory: windows-app
+        run: npm run tauri -- build --ci --bundles nsis
+      - name: Offline packaged engine smoke test
+        shell: pwsh
+        run: |
+          $engine = Get-ChildItem windows-app/src-tauri/target/release -Filter bifrost-engine.exe | Select-Object -First 1
+          if (-not $engine) { throw 'Packaged engine missing' }
+          & $engine.FullName --self-test
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Package installer and checksums
+        working-directory: windows-app
+        run: python scripts/package_windows.py --commit ${{ github.sha }}
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: Bifrost-Windows-app-${{ github.sha }}
+          path: |
+            dist/windows-app/*.zip
+            dist/windows-app/*.sha256
+          if-no-files-found: error
+          retention-days: 14

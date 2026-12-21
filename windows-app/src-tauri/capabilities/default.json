@@ -1,0 +1,1 @@
+{"identifier":"main","description":"Local Bifrost window; device commands are restricted Rust IPC, no shell or remote content.","windows":["main"],"permissions":["core:default"]}

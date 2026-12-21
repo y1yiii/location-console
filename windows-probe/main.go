@@ -453,6 +453,7 @@ func main() {
 	diagnose := flag.Bool("diagnose", false, "read-only USB diagnosis, then export a report")
 	selfTest := flag.Bool("self-test", false, "offline self-check; never accesses devices")
 	version := flag.Bool("version", false, "print version")
+	desktop := flag.Bool("desktop", false, "private desktop IPC over stdin/stdout")
 	backend := flag.String("backend", "dvt", "dvt or coredevice (experimental native route with speed)")
 	flag.Parse()
 	if *backend != "dvt" && *backend != "coredevice" {
@@ -487,6 +488,10 @@ func main() {
 		os.Exit(1)
 	}
 	defer lock.Close()
+	if *desktop {
+		runDesktop(*root)
+		return
+	}
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer cancel()
 	lines := make(chan string)
