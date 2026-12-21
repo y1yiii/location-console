@@ -105,6 +105,11 @@ func (d *desktopController) drain() {
 				return
 			}
 			d.record(e)
+			if e.Type == "cleared" {
+				d.a.client.close()
+				d.a.client = nil
+				return
+			}
 			if e.Type == "error" {
 				d.a.client.close()
 				d.a.client = nil
@@ -169,7 +174,9 @@ func (d *desktopController) connect() error {
 	return nil
 }
 func (d *desktopController) clear() error {
-	if d.a.pending == nil && !d.a.invalidState && d.a.client == nil {
+	if d.a.pending == nil && !d.a.invalidState {
+		d.a.client.close()
+		d.a.client = nil
 		return nil
 	}
 	if err := d.connect(); err != nil {

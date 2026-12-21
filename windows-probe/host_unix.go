@@ -8,6 +8,8 @@ import (
 	"strings"
 )
 
+func configureWorkerWindow(cmd *exec.Cmd) {}
+
 func hostVersion() string {
 	if runtime.GOOS == "darwin" {
 		data, err := exec.Command("/usr/bin/sw_vers", "-productVersion").Output()

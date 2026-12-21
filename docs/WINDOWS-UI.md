@@ -21,3 +21,13 @@ FINISH：unreviewed and undocumented is unfinished; this build ends with the fin
 Tauri 2 负责窗口与原生文件选择；Go 子进程沿用已测 USB/CoreDevice 连接、显式开始、持久恢复记录和完成后自动清除。界面不获得任意 shell 执行权。路线在本机保存；不向远程地图上传轨迹。
 
 首版交付独立 Windows 安装包与校验和。Mac 保留原 SwiftUI 客户端；本地浏览器用于交互与布局验证。Windows USB 真机、异常拔线与长时回放仍需 Windows 实机验收。进度是计划计时，不能视为手机实测。
+
+## 首版实现与检查
+
+已实现 GPX 导入与离线轨迹、路线库重命名/删除、时长与配速编辑、固定定位、计划进度、环境准备、停止及完成后清除、恢复记录和诊断导出。保持现有 DESIGN.md，不更换全局视觉系统。图标来源见 `windows-app/src-tauri/icons/PROVENANCE.md`。
+
+本地检查：TypeScript 编译及参数/地理换算测试、Go 竞态回归、Rust 编译检查、真实子进程 IPC 的导入/读取/报告/退出检查。Chromium 在 1280×800 与 1080×700 下检查焦点与黄色光标、非法草稿失焦保留、重置状态、重命名、GPX 导入、进度、固定位置操作、空态和错误态。浏览器只使用明确标注的合成数据，不控制手机。
+
+独立界面审查提出三项修正：非法参数状态、轨迹经纬刻度及起终标记、辅助页标题字体。复审结果 `ship`，三项均 resolved；结论仅覆盖该修正范围，不等同于 Windows GUI USB 验收。上下文加载器不可执行，检测器没有运行，已按 craft floor 人工审查。
+
+Windows 首个安装包构建通过：[构建 50745662715](https://github.com/y1yiii/location-console/actions/runs/50745662715)。之后补充了后台窗口隐藏与完成后连接交接；交付包以最终提交的构建清单和对应 CI 结果为准。尚需 Windows 安装、原生窗口、USB 图形操作、异常恢复及长时运行实机验证。

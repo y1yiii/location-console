@@ -43,6 +43,7 @@ func startWorker(mode, id, root string, backend ...string) (*workerClient, error
 		args = append(args, "--backend", backend[0])
 	}
 	cmd := exec.Command(executable, args...)
+	configureWorkerWindow(cmd)
 	cmd.Env = workerEnvironment(os.Environ())
 	cmd.Stderr = io.Discard
 	input, err := cmd.StdinPipe()

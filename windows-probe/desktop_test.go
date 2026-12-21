@@ -111,6 +111,34 @@ func TestDesktopCorruptLibraryIsNotOverwritten(t *testing.T) {
 		t.Fatal("original lost")
 	}
 }
+
+func TestDesktopAutoClearRetiresExitingWorkerImmediately(t *testing.T) {
+	d := newDesktopController(t.TempDir())
+	session := Session{Schema: 1, DeviceID: "test-phone", Kind: "route", Backend: "coredevice", RequestedAt: time.Now()}
+	if err := saveSession(d.a.root, session); err != nil {
+		t.Fatal(err)
+	}
+	d.a.pending = &session
+	d.active = &DesktopSession{Kind: "route", Started: time.Now(), Seconds: 120}
+	c, _ := fakeClient(Event{Type: "cleared"})
+	d.a.client = c
+	d.drain()
+	if d.a.client != nil || d.active != nil || d.snapshot().Recovery || d.snapshot().Connected {
+		t.Fatal("completed worker reused by next playback")
+	}
+}
+
+func TestDesktopIdleConnectionShutdownDoesNotSendLocationCommands(t *testing.T) {
+	d := newDesktopController(t.TempDir())
+	c, input := fakeClient(Event{})
+	d.a.client = c
+	if _, err := d.dispatch(DesktopRequest{Action: "shutdown"}); err != nil {
+		t.Fatal(err)
+	}
+	if input.Len() != 0 || d.a.client != nil {
+		t.Fatal("closing a read-only connection sent a location command")
+	}
+}
 func TestDesktopReportOmitsCustomCoordinatesAndNames(t *testing.T) {
 	d := newDesktopController(t.TempDir())
 	_, _ = d.dispatch(DesktopRequest{Action: "import", Name: "private-name", Text: desktopGPX})

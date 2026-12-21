@@ -4,8 +4,14 @@ import (
 	"fmt"
 	"golang.org/x/sys/windows"
 	"net"
+	"os/exec"
+	"syscall"
 	"time"
 )
+
+func configureWorkerWindow(cmd *exec.Cmd) {
+	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true, CreationFlags: 0x08000000}
+}
 
 func hostVersion() string {
 	v := windows.RtlGetVersion()
