@@ -41,6 +41,8 @@ func message(code string) string {
 		return "请先连接原手机并停止清除上一会话，成功后再开始新的测试。"
 	case "session_save_failed":
 		return "恢复记录未能保存，本次没有发送定位请求。请检查数据目录权限。"
+	case "session_remove_failed":
+		return "清除命令成功，但恢复记录未能移除。请检查数据目录权限后再次清除。"
 	case "ios_version_unsupported":
 		return "第一轮工具仅尝试 iOS 17.5 及以上版本的 USB 用户态连接。"
 	case "device_connection_unavailable":
@@ -109,13 +111,32 @@ func (a *app) record(event Event) {
 		add("location", "accepted", "", nil)
 	case "completed":
 		a.status = "计划回放已结束，仍需停止清除"
+		if a.backend == "coredevice" {
+			a.status = "计划回放已结束，正在自动清除"
+		}
 		add("route", "planned_complete", "", &event.Stats)
 	case "cleared":
 		add("clear", "command_succeeded", "", &event.Stats)
+		if err := a.retireClearedSession(); err != nil {
+			add("recovery", "error", "session_remove_failed", nil)
+			a.status = message("session_remove_failed")
+		}
 	case "ready":
 		a.status = "开发连接已建立"
 		add("connect", "ready", "", nil)
 	}
+}
+
+// Retire recovery only after a confirmed clear, including unsolicited auto-clear.
+func (a *app) retireClearedSession() error {
+	if err := os.Remove(filepath.Join(a.root, "session.json")); err != nil && !os.IsNotExist(err) {
+		return errors.New("session_remove_failed")
+	}
+	a.pending = nil
+	a.invalidState = false
+	a.report.RecoveryPending = false
+	a.status = "清除命令成功；请在手机确认真实位置已恢复"
+	return nil
 }
 
 func (a *app) line(prompt string) (string, error) {
@@ -134,11 +155,8 @@ func (a *app) line(prompt string) (string, error) {
 func (a *app) discover(ctx context.Context) ([]Device, error) {
 	a.report.DeviceCount = nil // A failed check is unknown, not zero attached phones.
 	a.report.HostSupport = hostSupport()
-	if a.report.HostSupport.AppleService == "not_installed" {
-		fmt.Println("未找到 Apple Mobile Device Service。请先安装 Apple Devices 并确认能看到手机。")
-	} else if a.report.HostSupport.AppleService == "stopped" {
-		fmt.Println("Apple Mobile Device Service 当前未运行。请打开 Apple Devices，并确认能看到手机。")
-	}
+	// Service-name lookup is supporting evidence only. Successful USB discovery
+	// must not be contradicted by an installation warning from that lookup.
 	c, err := startWorker("scan", "", a.root)
 	if err != nil {
 		return nil, err
@@ -311,13 +329,9 @@ func (a *app) clear(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	if err := os.Remove(filepath.Join(a.root, "session.json")); err != nil && !os.IsNotExist(err) {
+	if a.pending != nil || a.invalidState {
 		return errors.New("session_remove_failed")
 	}
-	a.pending = nil
-	a.invalidState = false
-	a.report.RecoveryPending = false
-	a.status = "清除命令成功；请在手机确认真实位置已恢复"
 	fmt.Println(a.status)
 	return nil
 }
@@ -332,7 +346,9 @@ func (a *app) drain() {
 			if !ok {
 				a.client.close()
 				a.client = nil
-				a.status = "连接已结束；若有恢复记录，请重新连接并清除"
+				if a.pending != nil || a.invalidState {
+					a.status = "连接已结束；若有恢复记录，请重新连接并清除"
+				}
 				return
 			}
 			a.record(event)
@@ -372,6 +388,9 @@ func (a *app) run() {
 		}
 		fmt.Println("1 检查 USB 设备  2 建立开发连接  3 固定位置\n4 回放合成路线   5 停止并清除    6 导出报告\n7 导出 Mac 对照 GPX  8 准备开发组件\n0 清除并退出")
 		choice, err := a.line("选择：")
+		// Auto-clear can finish while the console is waiting for menu input.
+		// Consume it before exporting a report or starting another session.
+		a.drain()
 		if err != nil || choice == "0" {
 			break
 		}

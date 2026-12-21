@@ -320,6 +320,17 @@ func serveLocation(location Location, requests <-chan Request, disconnected <-ch
 					}
 				} else if playErr == nil {
 					emit(Event{Type: "completed", Stats: stats})
+					if _, native := location.(nativeRouteRunner); native {
+						// Native playback keeps publishing its last speed at the endpoint.
+						// Clear in the worker, independently of the parent's menu input.
+						if err := location.Clear(); err != nil {
+							emit(Event{Type: "error", Code: errorCode(err), Stats: stats})
+						} else {
+							dirty = false
+							emit(Event{Type: "cleared", Stats: stats})
+							return 0
+						}
+					}
 				}
 			case "clear":
 				if err := location.Clear(); err != nil {

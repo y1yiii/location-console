@@ -1,8 +1,8 @@
 # Bifrost Windows 开发与验证计划
 
-状态：第一阶段工具已进入实现，2026-12-19。现有 macOS 构建 33 是行为与设计对照；Windows 设备后端尚未完成真机验证。本文不表示完整 Windows 客户端已经可用。
+状态：2026-12-21，第一阶段已在当前 Windows / iOS 27.3 上验证原生路线移动、系统速度、完整终点及清除后非模拟定位；正在修正终点速度残留并补充异常恢复验收。现有 macOS 构建 33 是行为与设计对照。本文不表示完整 Windows 客户端已经可用。
 
-设备验证工具位于 [windows-probe/](../windows-probe/README.md)，使用固定版本 go-ios 的库 API，构建为独立可执行文件。Windows 原生构建由 [Bifrost Windows probe 工作流](../.github/workflows/windows-probe.yml) 完成。首轮工具收敛为 iOS 17.5+ 用户态连接；DVT 对照模式的路线和清除使用同一会话，避免旧版 GPX / resetlocation 命令路径的差异。0.2.0 增加一次提交路线和 speed 的 CoreDevice 实验后端，速度是否有效尚待手机 CSV 验收，详见 [速度能力研究](WINDOWS-SPEED-RESEARCH.md)。
+设备验证工具位于 [windows-probe/](../windows-probe/README.md)，使用固定版本 go-ios 的库 API，构建为独立可执行文件。Windows 原生构建由 [Bifrost Windows probe 工作流](../.github/workflows/windows-probe.yml) 完成。首轮工具收敛为 iOS 17.5+ 用户态连接；DVT 对照模式的路线和清除使用同一会话，避免旧版 GPX / resetlocation 命令路径的差异。0.2.0 增加一次提交路线和 speed 的 CoreDevice 实验后端，当前设备已测得有效移动速度；0.2.1 增加原生路线完成后自动清除，修正终点静止时保留移动速度的问题，修正后真机行为仍待验证。详见 [速度能力研究](WINDOWS-SPEED-RESEARCH.md)。
 
 ## 协作方式
 

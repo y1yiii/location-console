@@ -10,7 +10,7 @@ import (
 	"time"
 )
 
-const probeVersion = "0.2.0"
+const probeVersion = "0.2.1"
 const backendVersion = "go-ios v1.3.2"
 
 var buildCommit = "local"

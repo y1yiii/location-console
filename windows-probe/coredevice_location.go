@@ -109,7 +109,9 @@ func nativePlayback(location nativeRouteRunner, seconds float64, stop <-chan str
 	stats.Samples = 1 // One native route request, not one host send per coordinate.
 	stats.MaxSendSeconds = time.Since(start).Seconds()
 	accepted()
-	timer := time.NewTimer(time.Until(start.Add(time.Duration(seconds * float64(time.Second)))))
+	// Start the host timer after acknowledgement, then allow two nominal
+	// sample intervals for the phone to publish the endpoint before clearing.
+	timer := time.NewTimer(time.Duration(seconds*float64(time.Second)) + time.Second)
 	defer timer.Stop()
 	select {
 	case <-stop:
