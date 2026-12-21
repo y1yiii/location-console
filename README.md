@@ -1,6 +1,6 @@
 # Bifrost
 
-Windows 适配正在开发，第一阶段是独立的[设备验证工具](windows-probe/README.md)，可在 Windows 上运行测试包并导出报告。完整图形客户端尚未发布；协作方式与阶段目标见 [Windows 开发计划](docs/WINDOWS-PLAN.md)。
+Windows 图形测试版 **0.1.0** 已实现：GPX 路线库、重命名、时长/配速联动、固定定位、内联计划进度、自动清除和诊断导出。安装与边界见 [Windows 客户端说明](windows-app/README.md)，安装包由 [Windows 构建工作流](https://github.com/y1yiii/location-console/actions/workflows/windows-app.yml) 提供。当前仍需 Windows GUI 的 USB、异常恢复及长时回放实机验收；不是正式稳定发布。原有[设备验证工具](windows-probe/README.md)继续保留，协作方式见 [Windows 开发计划](docs/WINDOWS-PLAN.md)。
 
 通过 Mac 的 Xcode 开发服务，为 USB 连接的 iPhone 设置固定位置或播放 GPX 路线。
 
