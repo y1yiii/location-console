@@ -1,4 +1,5 @@
 const paths:Record<string,string>={
+minimize:'<path d="M5 12h14"/>',maximize:'<rect x="5" y="5" width="14" height="14"/>',restore:'<path d="M8 8V5h11v11h-3M5 8h11v11H5Z"/>',
 route:'<circle cx="5" cy="5" r="2"/><circle cx="19" cy="19" r="2"/><path d="M5 7C5 12 7 12 12 12S19 12 19 17"/>',
 location:'<circle cx="12" cy="12" r="6.5"/><circle cx="12" cy="12" r="2"/><path d="M12 2v3.5m6.5 6.5H22M12 18.5V22M2 12h3.5"/>',
 environment:'<path d="M8 3.5H5.5a2 2 0 0 0-2 2V8m12.5-4.5h2.5a2 2 0 0 1 2 2V8m0 8v2.5a2 2 0 0 1-2 2H16m-8 0H5.5a2 2 0 0 1-2-2V16m4-4 3 3 6-6"/>',
