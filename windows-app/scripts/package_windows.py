@@ -3,7 +3,9 @@ from pathlib import Path
 root=Path(__file__).resolve().parents[1]
 p=argparse.ArgumentParser();p.add_argument('--commit',required=True);args=p.parse_args()
 version=json.loads((root/'package.json').read_text())['version']
-installer=next((root/'src-tauri/target/release/bundle/nsis').glob('*.exe'))
+installer=root/'src-tauri/target/release/bundle/nsis'/f'Bifrost_{version}_x64-setup.exe'
+if not installer.is_file():
+ raise SystemExit(f'Current-version installer missing: {installer.name}')
 out=root.parent/'dist/windows-app';out.mkdir(parents=True,exist_ok=True)
 folder=out/f'Bifrost-Windows-{version}-{args.commit[:8]}';folder.mkdir()
 shutil.copy2(installer,folder/installer.name)
