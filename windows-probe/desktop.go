@@ -134,7 +134,7 @@ func (d *desktopController) snapshot() DesktopSnapshot {
 	if len(records) > 100 {
 		records = records[len(records)-100:]
 	}
-	return DesktopSnapshot{"0.1.1", d.devices, selected, d.a.client != nil, d.a.pending != nil || d.a.invalidState, d.active, summaries, d.library.Selected, d.route(), d.a.report.HostSupport, records, d.lastError, d.libraryReady}
+	return DesktopSnapshot{"0.1.2", d.devices, selected, d.a.client != nil, d.a.pending != nil || d.a.invalidState, d.active, summaries, d.library.Selected, d.route(), d.a.report.HostSupport, records, d.lastError, d.libraryReady}
 }
 func (d *desktopController) persist(lib DesktopLibrary) error {
 	if !d.libraryReady {

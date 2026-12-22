@@ -69,6 +69,10 @@ jobs:
           if (-not $engine) { throw 'Packaged engine missing' }
           & $engine.FullName --self-test
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Check native Windows icon
+        working-directory: windows-app
+        shell: pwsh
+        run: ./scripts/check_windows_icon.ps1
       - name: Package installer and checksums
         working-directory: windows-app
         run: python scripts/package_windows.py --commit ${{ github.sha }}
@@ -78,5 +82,6 @@ jobs:
           path: |
             dist/windows-app/*.zip
             dist/windows-app/*.sha256
+            dist/windows-app/icon-from-*.png
           if-no-files-found: error
           retention-days: 14

@@ -1,6 +1,6 @@
 import {totalDistance,type Backend,type Snapshot,type Reply,type Request,type Point} from './model.js';
 export class PreviewBackend implements Backend{
- state:Snapshot={version:'0.1.1',devices:[{id:'preview',model:'演示 iPhone（虚拟）',ios:'—'}],selected_device:'preview',connected:false,recovery:false,session:null,routes:[],selected_route:'',route:null,host:null,records:[],error:'',library_ready:true};
+ state:Snapshot={version:'0.1.2',devices:[{id:'preview',model:'演示 iPhone（虚拟）',ios:'—'}],selected_device:'preview',connected:false,recovery:false,session:null,routes:[],selected_route:'',route:null,host:null,records:[],error:'',library_ready:true};
  constructor(){
   const points:Array<Point>=Array.from({length:120},(_,i)=>{const a=i/119*Math.PI*2;return {latitude:31.2304+.004*Math.sin(a)+.0007*Math.sin(a*3),longitude:121.4737+.007*Math.cos(a)+.001*Math.sin(a*2)}});
   const route={id:'synthetic-preview',name:'湖畔环线 · 合成示例',points,distance:totalDistance(points),duration:1200};

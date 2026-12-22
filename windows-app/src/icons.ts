@@ -1,4 +1,5 @@
 const paths:Record<string,string>={
+chevron:'<path d="m6 9 6 6 6-6"/>',check:'<path d="m5 12 4 4 10-10"/>',
 minimize:'<path d="M5 12h14"/>',maximize:'<rect x="5" y="5" width="14" height="14"/>',restore:'<path d="M8 8V5h11v11h-3M5 8h11v11H5Z"/>',
 route:'<circle cx="5" cy="5" r="2"/><circle cx="19" cy="19" r="2"/><path d="M5 7C5 12 7 12 12 12S19 12 19 17"/>',
 location:'<circle cx="12" cy="12" r="6.5"/><circle cx="12" cy="12" r="2"/><path d="M12 2v3.5m6.5 6.5H22M12 18.5V22M2 12h3.5"/>',

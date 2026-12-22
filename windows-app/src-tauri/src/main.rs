@@ -176,6 +176,9 @@ async fn import_gpx(backend: tauri::State<'_, Backend>) -> Result<Value, String>
 fn main() {
     tauri::Builder::default()
         .setup(|app| {
+            if let Some(window) = app.get_webview_window("main") {
+                window.set_icon(tauri::include_image!("icons/icon.png"))?;
+            }
             let bridge = Bridge::start(app.handle()).map_err(std::io::Error::other)?;
             app.manage(Backend {
                 bridge: Arc::new(Mutex::new(bridge)),
