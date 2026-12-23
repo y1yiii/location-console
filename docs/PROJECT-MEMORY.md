@@ -80,3 +80,5 @@
 - 本机旧构建备份位于工作区 build/mac-pause-map/Bifrost-build33-backup.app；不作为公开源码发布。
 
 Mac 构建 34 源码保存在独立开发分支 `codex/mac-pause-map`，不表示 Windows 分支已实现暂停或地图选点。
+
+Mac 构建 34 最终复审：`ship`，原生实际地图加载和点选已只读确认；源码提交 `1cfe9be`（`codex/mac-pause-map`）。复审不代表 iPhone 暂停/继续真机验收。
