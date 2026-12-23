@@ -115,6 +115,8 @@ import AppKit
                 window?.contentView=nil;window=nil;index+=1;renderNext()
             }
         }
-        DispatchQueue.main.async {renderNext()};app.run()
+        DispatchQueue.main.async {
+            checkPlaybackControlUpdates(model:model,session:session) {renderNext()}
+        };app.run()
     }
 }

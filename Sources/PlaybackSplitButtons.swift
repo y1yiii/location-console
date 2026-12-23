@@ -20,7 +20,9 @@ struct PlaybackSplitButtons:View {
 
 private struct PlaybackSplitFrame:AnimatableModifier {
     var progress:CGFloat
-    let model:AppModel
+    // Geometry can remain unchanged when a command finishes. Observe the model
+    // here as well so SwiftUI invalidates the modifier's control state.
+    @ObservedObject var model:AppModel
     var animatableData:CGFloat {get {progress} set {progress=newValue}}
     func body(content:Content)->some View {
         let p=min(1,max(0,progress))
@@ -44,6 +46,7 @@ private struct PlaybackSplitFrame:AnimatableModifier {
                     else {ConsoleIcon(glyph:paused ? .play:.pause,size:17)}
                     TypeText(paused ? "继续":"暂停",size:ConsoleType.item)
                 }.fixedSize().frame(width:leftWidth,height:44).contentShape(Rectangle())
+                    .playbackEnablementProbe(paused ? "继续":"暂停")
             }.buttonStyle(.plain).foregroundStyle(paper).disabled(!canPause)
                 .opacity(pauseReveal*(canPause ? 1:0.4)).offset(x:-(140+8*opening))
                 .allowsHitTesting(active).accessibilityHidden(!active)
@@ -51,12 +54,14 @@ private struct PlaybackSplitFrame:AnimatableModifier {
             Button {Task {_=await model.clear()}} label:{
                 HStack(spacing:6) {ConsoleIcon(glyph:.stop,size:17);TypeText("停止并清除",size:ConsoleType.item)}
                     .frame(width:140,height:44).contentShape(Rectangle())
+                    .playbackEnablementProbe("停止并清除")
             }.buttonStyle(.plain).foregroundStyle(.black).disabled(!enabled)
                 .opacity(reveal).allowsHitTesting(active).accessibilityHidden(!active)
                 .help("停止回放并清除所选设备模拟定位")
             Button {Task {await model.startRoute()}} label:{
                 HStack(spacing:6) {ConsoleIcon(glyph:.play,size:17);TypeText("开始回放",size:ConsoleType.item)}
                     .frame(width:140,height:44).contentShape(Rectangle())
+                    .playbackEnablementProbe("开始回放")
             }.buttonStyle(.plain).foregroundStyle(.black).disabled(!enabled || active)
                 .opacity(max(0,1-p/0.3)).allowsHitTesting(!active).accessibilityHidden(active)
                 .help("将路线发送到所选 iPhone")
@@ -66,6 +71,31 @@ private struct PlaybackSplitFrame:AnimatableModifier {
             .frame(width:244,height:44,alignment:.trailing)
     }
 }
+
+private extension View {
+    @ViewBuilder func playbackEnablementProbe(_ name:String)->some View {
+        #if UI_INTEGRATION_TESTING
+        background(PlaybackEnablementProbe(name:name))
+        #else
+        self
+        #endif
+    }
+}
+
+#if UI_INTEGRATION_TESTING
+// Headless SwiftUI windows do not export AX nodes. Read the real inherited
+// enabled environment from the mounted button label instead of recomputing it.
+struct PlaybackEnablementProbe:View {
+    @Environment(\.isEnabled) private var enabled
+    let name:String
+    static var values:[String:Bool]=[:]
+    var body:some View {
+        Color.clear.onAppear {Self.values[name]=enabled}
+            .onChange(of:enabled) {_,value in Self.values[name]=value}
+            .onChange(of:name) {_,value in Self.values[value]=enabled}
+    }
+}
+#endif
 
 private struct SplitButtonShape:Shape {
     var progress:CGFloat
@@ -89,8 +119,10 @@ private struct SplitButtonShape:Shape {
             path.addQuadCurve(to:CGPoint(x:r.minX+l,y:r.minY),control:CGPoint(x:r.minX,y:r.minY))
             path.closeSubpath()
         }
-        tile(CGRect(x:rect.minX,y:rect.minY,width:leftWidth,height:rect.height),6,6*opening)
-        if !leftOnly {tile(CGRect(x:rect.maxX-140,y:rect.minY,width:140,height:rect.height),leftWidth>0 ? 6*opening:6,6)}
-        return path
+        tile(CGRect(x:rect.minX,y:rect.minY,width:leftWidth,height:rect.height),12,12*opening)
+        if !leftOnly {tile(CGRect(x:rect.maxX-140,y:rect.minY,width:140,height:rect.height),leftWidth>0 ? 12*opening:12,12)}
+        // The disappearing left tile becomes too narrow to carry the outer
+        // radius. Clip the union so that contour stays rounded all the way to 0.
+        return path.intersection(RoundedRectangle(cornerRadius:12).path(in:rect))
     }
 }
