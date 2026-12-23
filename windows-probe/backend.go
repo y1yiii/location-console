@@ -32,13 +32,16 @@ type Event struct {
 	Devices   []Device       `json:"devices,omitempty"`
 	Stats     PlaybackStats  `json:"stats,omitempty"`
 	Discovery *DiscoveryInfo `json:"discovery,omitempty"`
+	USBIDs    []string       `json:"usb_ids,omitempty"`
+	Host      *HostSupport   `json:"host,omitempty"`
 }
 
 type Request struct {
-	Action  string  `json:"action"`
-	Seconds float64 `json:"seconds,omitempty"`
-	Points  []Point `json:"points,omitempty"`
-	Point   *Point  `json:"point,omitempty"`
+	Action    string  `json:"action"`
+	Seconds   float64 `json:"seconds,omitempty"`
+	Points    []Point `json:"points,omitempty"`
+	Point     *Point  `json:"point,omitempty"`
+	HoldAtEnd bool    `json:"hold_at_end,omitempty"`
 }
 
 // Raw library errors may include device identifiers, addresses or pairing paths.
@@ -178,10 +181,10 @@ func runWorker(mode, id, root, backend string) int {
 	if mode == "scan" {
 		devices, diagnostic, err := scanDevices()
 		if err != nil {
-			emit(Event{Type: "error", Code: errorCode(err), Discovery: diagnostic})
+			emit(Event{Type: "error", Code: errorCode(err), Discovery: diagnostic, Host: hostSupport()})
 			return 1
 		}
-		emit(Event{Type: "devices", Devices: devices, Discovery: diagnostic})
+		emit(Event{Type: "devices", Devices: devices, Discovery: diagnostic, USBIDs: diagnostic.usbIDs, Host: hostSupport()})
 		return 0
 	}
 	if mode == "prepare-image" {
@@ -335,7 +338,7 @@ func serveLocation(location Location, requests <-chan Request, disconnected <-ch
 					}
 				} else if playErr == nil {
 					emit(Event{Type: "completed", Stats: stats})
-					if _, native := location.(nativeRouteRunner); native {
+					if _, native := location.(nativeRouteRunner); native && !req.HoldAtEnd {
 						// Native playback keeps publishing its last speed at the endpoint.
 						// Clear in the worker, independently of the parent's menu input.
 						if err := location.Clear(); err != nil {

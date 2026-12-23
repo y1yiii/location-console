@@ -5,3 +5,5 @@
 The typefaces are copied from existing `Resources/Fonts` together with their OFL notices. Navigation glyphs are vector adaptations of the project's `Sources/ConsoleIcon.swift` on the same 24-unit grid, 1.3-unit stroke and rounded caps.
 
 0.1.2 explicitly sets the runtime window icon from this rounded PNG and watches both PNG/ICO for build invalidation. Windows CI extracts the executable icon through System.Drawing, checks transparent rounded corners and version metadata, and publishes the extracted image. The installer requests a Shell icon refresh after updating the application.
+
+0.1.3 reduces the Windows-specific transparent canvas inset from 100/1024 to 20/1024 on each edge, growing the tile from about 80% to 96% of the icon width while keeping the rounded corner radius and source gradient. Exported using Icon.swift with that inset adjusted in a temporary copy, then the pinned Tauri CLI icon converter. Original macOS art and generator are preserved.

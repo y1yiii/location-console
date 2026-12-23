@@ -1,7 +1,7 @@
 export type Point={latitude:number;longitude:number};
 export type Route={id:string;name:string;distance:number;duration:number;points:Point[]|null};
 export type Device={id:string;model:string;ios:string};
-export type Session={kind:'route'|'point';started:string;seconds:number};
+export type Session={kind:'route'|'point';started:string;seconds:number;completed?:boolean};
 export type RecordEntry={at:string;action:string;result:string;code?:string};
 export type Snapshot={version:string;devices:Device[];selected_device:string;connected:boolean;recovery:boolean;session:Session|null;routes:Route[];selected_route:string;route:Route|null;host:{apple_mobile_device_service:string;usbmux_bridge:string}|null;records:RecordEntry[];error:string;library_ready:boolean};
 export type Reply={ok:boolean;code?:string;value?:string;state?:Snapshot;cancelled?:boolean};
@@ -28,7 +28,7 @@ export function distance(a:Point,b:Point):number{
 export function totalDistance(points:Point[]):number{return points.slice(1).reduce((sum,p,i)=>sum+distance(points[i],p),0)}
 export function progress(session:Session|null,now=Date.now()):{fraction:number;elapsed:number}{
  const elapsed=session?Math.max(0,(now-Date.parse(session.started))/1000):0;
- return {fraction:session&&session.kind==='route'?Math.max(0,Math.min(1,elapsed/session.seconds)):0,elapsed};
+ return {fraction:session?.completed?1:session&&session.kind==='route'?Math.max(0,Math.min(1,elapsed/session.seconds)):0,elapsed};
 }
 function projection(points:Point[]){
  const latitude=points.reduce((n,p)=>n+p.latitude,0)/points.length;

@@ -81,7 +81,7 @@ func TestDesktopStartPersistsRecoveryBeforeCustomRouteDispatch(t *testing.T) {
 		t.Fatal("lost recovery")
 	}
 	request := <-requests
-	if len(request.Points) != 2 || request.Seconds != d.route().Duration {
+	if len(request.Points) != 2 || request.Seconds != d.route().Duration || !request.HoldAtEnd {
 		t.Fatal("custom route not dispatched")
 	}
 	if _, err := d.dispatch(DesktopRequest{Action: "rename", ID: d.route().ID, Name: "blocked"}); err == nil {
@@ -189,5 +189,73 @@ func TestCustomGPXRouteNaturallyCompletesAndAutoClears(t *testing.T) {
 	<-done
 	if len(f.custom) != 3 || f.routes != 1 || f.seconds != 5 || f.clears != 1 || len(f.points) != 0 {
 		t.Fatal("custom route bypassed native playback or cleanup")
+	}
+}
+
+func TestDesktopNaturalCompletionWaitsForManualClear(t *testing.T) {
+	f := &customRouteFake{}
+	requests := make(chan Request)
+	disconnected := make(chan struct{})
+	events := make(chan Event, 8)
+	done := make(chan struct{})
+	go func() { serveLocation(f, requests, disconnected, func(e Event) { events <- e }); close(done) }()
+	defer close(disconnected)
+	<-events
+	points := []Point{syntheticPoint(0), syntheticPoint(1)}
+	requests <- Request{Action: "play", Seconds: 5, Points: points, HoldAtEnd: true}
+	for _, want := range []string{"accepted", "completed"} {
+		select {
+		case e := <-events:
+			if e.Type != want {
+				t.Fatalf("got %s want %s", e.Type, want)
+			}
+		case <-time.After(10 * time.Second):
+			t.Fatal("no completion")
+		}
+	}
+	select {
+	case e := <-events:
+		t.Fatalf("unexpected event after completion: %s", e.Type)
+	case <-done:
+		t.Fatal("worker exited after completion")
+	case <-time.After(100 * time.Millisecond):
+	}
+	requests <- Request{Action: "clear"}
+	if e := <-events; e.Type != "cleared" {
+		t.Fatalf("manual clear: %s", e.Type)
+	}
+	<-done
+	if f.clears != 1 {
+		t.Fatalf("expected one manual clear, got %d", f.clears)
+	}
+}
+
+func TestDesktopDiscoveryPreservesSelectionAndRecovery(t *testing.T) {
+	d := newDesktopController(t.TempDir())
+	a, b := Device{ID: "a", Model: "iPhoneA"}, Device{ID: "b", Model: "iPhoneB"}
+	d.applyDiscovery(Event{Devices: []Device{a, b}, USBIDs: []string{"a", "b"}})
+	d.a.selected = &d.devices[1]
+	c, input := fakeClient(Event{})
+	d.a.client = c
+	d.applyDiscovery(Event{Devices: []Device{a}, USBIDs: []string{"a", "b"}})
+	if d.a.selected == nil || d.a.selected.ID != "b" || d.a.client != c || input.Len() != 0 {
+		t.Fatal("metadata refresh disrupted a connected selected phone")
+	}
+	d.a.pending = &Session{DeviceID: "b", Kind: "route"}
+	d.active = &DesktopSession{Kind: "route", Seconds: 5}
+	d.record(Event{Type: "completed"})
+	if !d.active.Completed || !d.snapshot().Recovery {
+		t.Fatal("completion lost recovery")
+	}
+	d.applyDiscovery(Event{Devices: []Device{a}, USBIDs: []string{"a"}})
+	if d.a.selected != nil || d.a.client != nil || d.active != nil || !d.snapshot().Recovery {
+		t.Fatal("disconnect incorrectly retargeted recovery")
+	}
+	if err := d.connect(); err == nil || err.Error() != "original_device_required" {
+		t.Fatalf("unsafe reconnect: %v", err)
+	}
+	d.applyDiscovery(Event{Devices: []Device{a, b}, USBIDs: []string{"a", "b"}})
+	if d.a.selected == nil || d.a.selected.ID != "b" {
+		t.Fatal("original phone not rediscovered")
 	}
 }

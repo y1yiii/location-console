@@ -173,8 +173,51 @@ async fn import_gpx(backend: tauri::State<'_, Backend>) -> Result<Value, String>
     .await
     .map_err(|_| "导入操作中断".to_string())?
 }
+// Poll on the native side as well, so a minimized or throttled WebView can
+// still get a completion notification. Only a completed engine session counts.
+#[cfg(windows)]
+fn monitor_completion(app: tauri::AppHandle) {
+    use tauri_plugin_notification::NotificationExt;
+    std::thread::spawn(move || {
+        let mut notified = None::<String>;
+        loop {
+            std::thread::sleep(std::time::Duration::from_secs(1));
+            let backend = app.state::<Backend>();
+            if backend.closing.load(Ordering::SeqCst) {
+                continue;
+            }
+            let result = backend
+                .bridge
+                .try_lock()
+                .ok()
+                .and_then(|mut bridge| bridge.call(json!({"action":"state"})).ok());
+            let Some(reply) = result else { continue };
+            let session = &reply["state"]["session"];
+            if session["kind"] != "route" || session["completed"] != true {
+                continue;
+            }
+            let Some(started) = session["started"].as_str() else {
+                continue;
+            };
+            if notified.as_deref() == Some(started) {
+                continue;
+            }
+            notified = Some(started.to_owned());
+            let _ = app
+                .notification()
+                .builder()
+                .title("Bifrost")
+                .body("回放已结束，请手动清除模拟定位。")
+                .show();
+        }
+    });
+}
+
 fn main() {
-    tauri::Builder::default()
+    let builder = tauri::Builder::default();
+    #[cfg(windows)]
+    let builder = builder.plugin(tauri_plugin_notification::init());
+    builder
         .setup(|app| {
             if let Some(window) = app.get_webview_window("main") {
                 window.set_icon(tauri::include_image!("icons/icon.png"))?;
@@ -184,6 +227,8 @@ fn main() {
                 bridge: Arc::new(Mutex::new(bridge)),
                 closing: AtomicBool::new(false),
             });
+            #[cfg(windows)]
+            monitor_completion(app.handle().clone());
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![

@@ -58,6 +58,7 @@ jobs:
         working-directory: windows-app/src-tauri
         run: |
           cargo fmt --check
+          cargo clean -p bifrost-windows
           cargo check --locked
       - name: Build Windows installer
         working-directory: windows-app

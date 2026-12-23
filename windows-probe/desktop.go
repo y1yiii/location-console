@@ -20,9 +20,10 @@ type DesktopRequest struct {
 	Point   *Point  `json:"point,omitempty"`
 }
 type DesktopSession struct {
-	Kind    string    `json:"kind"`
-	Started time.Time `json:"started"`
-	Seconds float64   `json:"seconds"`
+	Kind      string    `json:"kind"`
+	Started   time.Time `json:"started"`
+	Seconds   float64   `json:"seconds"`
+	Completed bool      `json:"completed"`
 }
 type DesktopSnapshot struct {
 	Version        string          `json:"version"`
@@ -46,6 +47,9 @@ type desktopController struct {
 	devices      []Device
 	active       *DesktopSession
 	lastError    string
+	scanClient   *workerClient
+	scanDeadline time.Time
+	nextScan     time.Time
 }
 
 func newDesktopController(root string) *desktopController {
@@ -73,6 +77,10 @@ func (d *desktopController) route() *DesktopRoute {
 }
 func (d *desktopController) record(e Event) {
 	d.a.record(e)
+	if e.Type == "completed" && d.active != nil && d.active.Kind == "route" {
+		d.active.Completed = true
+		d.a.status = "计划回放已结束，等待手动清除"
+	}
 	if e.Type == "cleared" {
 		d.active = nil
 		if d.a.pending == nil && !d.a.invalidState {
@@ -120,6 +128,117 @@ func (d *desktopController) drain() {
 		}
 	}
 }
+
+// Keep a read-only discovery worker separate from the location worker. State
+// polling collects results without closing or reconnecting an attached phone.
+func (d *desktopController) stopDiscovery() {
+	if d.scanClient != nil {
+		d.scanClient.close()
+		d.scanClient = nil
+	}
+}
+
+func (d *desktopController) pollDiscovery() {
+	now := time.Now()
+	if d.scanClient != nil {
+		select {
+		case event, ok := <-d.scanClient.events:
+			if ok {
+				if event.Host != nil {
+					d.a.report.HostSupport = event.Host
+				}
+				if event.Type == "devices" {
+					d.applyDiscovery(event)
+				}
+				if event.Type == "error" && d.a.client == nil {
+					d.devices = []Device{}
+					d.a.selected = nil
+				}
+			}
+			d.stopDiscovery()
+			d.nextScan = now.Add(3 * time.Second)
+		default:
+			if now.After(d.scanDeadline) {
+				d.stopDiscovery()
+				d.nextScan = now.Add(3 * time.Second)
+			}
+		}
+		return
+	}
+	if now.Before(d.nextScan) {
+		return
+	}
+	client, err := startWorker("scan", "", d.a.root)
+	if err != nil {
+		d.nextScan = now.Add(3 * time.Second)
+		return
+	}
+	d.scanClient = client
+	d.scanDeadline = now.Add(15 * time.Second)
+}
+
+func (d *desktopController) applyDiscovery(event Event) {
+	if event.Host != nil {
+		d.a.report.HostSupport = event.Host
+	}
+	present := make(map[string]bool)
+	for _, id := range event.USBIDs {
+		present[id] = true
+	}
+	fresh := append([]Device{}, event.Devices...)
+	// A locked phone may fail metadata reads while remaining physically attached.
+	for _, previous := range d.devices {
+		if !present[previous.ID] {
+			continue
+		}
+		found := false
+		for _, device := range fresh {
+			if device.ID == previous.ID {
+				found = true
+				break
+			}
+		}
+		if !found {
+			fresh = append(fresh, previous)
+		}
+	}
+	selected := ""
+	if d.a.selected != nil {
+		selected = d.a.selected.ID
+	}
+	if d.a.pending != nil {
+		selected = d.a.pending.DeviceID
+	}
+	d.devices = fresh
+	d.a.selected = nil
+	for i := range d.devices {
+		if d.devices[i].ID == selected {
+			d.a.selected = &d.devices[i]
+			break
+		}
+	}
+	if d.a.client != nil && d.a.selected == nil {
+		d.a.client.close()
+		d.a.client = nil
+		d.active = nil
+		if d.a.pending != nil {
+			d.lastError = "device_disconnected"
+		}
+	}
+	if d.a.selected == nil && d.a.pending == nil && len(d.devices) > 0 {
+		d.a.selected = &d.devices[0]
+	}
+	count := len(d.devices)
+	d.a.report.DeviceCount = &count
+	// Retire only stale discovery errors when a usable phone becomes available.
+	if d.a.selected != nil {
+		switch d.lastError {
+		case "no_usb_device", "device_connection_unavailable", "device_info_unavailable", "original_device_required":
+			d.lastError = ""
+		}
+	}
+}
+
 func (d *desktopController) snapshot() DesktopSnapshot {
 	summaries := make([]DesktopRoute, 0, len(d.library.Routes))
 	for _, r := range d.library.Routes {
@@ -134,7 +253,7 @@ func (d *desktopController) snapshot() DesktopSnapshot {
 	if len(records) > 100 {
 		records = records[len(records)-100:]
 	}
-	return DesktopSnapshot{"0.1.2", d.devices, selected, d.a.client != nil, d.a.pending != nil || d.a.invalidState, d.active, summaries, d.library.Selected, d.route(), d.a.report.HostSupport, records, d.lastError, d.libraryReady}
+	return DesktopSnapshot{"0.1.3", d.devices, selected, d.a.client != nil, d.a.pending != nil || d.a.invalidState, d.active, summaries, d.library.Selected, d.route(), d.a.report.HostSupport, records, d.lastError, d.libraryReady}
 }
 func (d *desktopController) persist(lib DesktopLibrary) error {
 	if !d.libraryReady {
@@ -151,10 +270,15 @@ func (d *desktopController) connect() error {
 		return nil
 	}
 	if d.a.pending != nil {
+		d.a.selected = nil
 		for i := range d.devices {
 			if d.devices[i].ID == d.a.pending.DeviceID {
 				d.a.selected = &d.devices[i]
+				break
 			}
+		}
+		if d.a.selected == nil {
+			return errors.New("original_device_required")
 		}
 	}
 	if d.a.selected == nil {
@@ -199,6 +323,7 @@ func (d *desktopController) clear() error {
 func (d *desktopController) dispatch(req DesktopRequest) (string, error) {
 	d.drain()
 	if req.Action == "state" {
+		d.pollDiscovery()
 		return "", nil
 	}
 	if req.Action == "dismiss_error" {
@@ -213,47 +338,28 @@ func (d *desktopController) dispatch(req DesktopRequest) (string, error) {
 		return d.a.report.export(d.a.root)
 	}
 	if req.Action == "scan" {
-		if d.active != nil {
-			return "", errors.New("operation_busy")
-		}
-		if d.a.client != nil && d.a.pending == nil {
-			d.a.client.close()
-			d.a.client = nil
-		}
 		d.a.report.HostSupport = hostSupport()
+		d.stopDiscovery()
 		c, err := startWorker("scan", "", d.a.root)
 		if err != nil {
 			return "", errors.New("worker_exited")
 		}
 		defer c.close()
 		e, err := c.wait(d.a.ctx, "devices", 15*time.Second, d.record)
+		d.nextScan = time.Now().Add(3 * time.Second)
 		if err != nil {
 			return "", err
 		}
-		d.devices = e.Devices
-		if d.devices == nil {
-			d.devices = []Device{}
-		}
-		count := len(d.devices)
-		d.a.report.DeviceCount = &count
-		if count == 0 {
-			d.a.selected = nil
+		d.applyDiscovery(e)
+		if len(d.devices) == 0 {
 			return "", errors.New(discoveryProblem(e.Discovery))
 		}
-		if d.a.pending != nil {
-			for i := range d.devices {
-				if d.devices[i].ID == d.a.pending.DeviceID {
-					d.a.selected = &d.devices[i]
-					return "", nil
-				}
-			}
+		if d.a.pending != nil && d.a.selected == nil {
 			return "", errors.New("original_device_required")
-		}
-		if d.a.client == nil {
-			d.a.selected = &d.devices[0]
 		}
 		return "", nil
 	}
+
 	if d.a.pending != nil || d.a.invalidState {
 		return "", errors.New("recovery_required")
 	}
@@ -360,7 +466,7 @@ func (d *desktopController) dispatch(req DesktopRequest) (string, error) {
 			}
 			kind = "route"
 			seconds = r.Duration
-			request = Request{Action: "play", Seconds: seconds, Points: r.Points}
+			request = Request{Action: "play", Seconds: seconds, Points: r.Points, HoldAtEnd: true}
 		}
 		if err := d.connect(); err != nil {
 			return "", err
@@ -382,14 +488,14 @@ func (d *desktopController) dispatch(req DesktopRequest) (string, error) {
 		if started.IsZero() {
 			started = time.Now().UTC()
 		}
-		d.active = &DesktopSession{kind, started, seconds}
+		d.active = &DesktopSession{Kind: kind, Started: started, Seconds: seconds}
 		return "", nil
 	}
 	return "", errors.New("unknown_operation")
 }
 func runDesktop(root string) {
 	d := newDesktopController(root)
-	defer func() { _ = d.clear(); d.a.client.close() }()
+	defer func() { d.stopDiscovery(); _ = d.clear(); d.a.client.close() }()
 	scanner := bufio.NewScanner(os.Stdin)
 	scanner.Buffer(make([]byte, 4096), 24000000)
 	encoder := json.NewEncoder(os.Stdout)

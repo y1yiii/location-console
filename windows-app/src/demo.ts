@@ -1,6 +1,6 @@
 import {totalDistance,type Backend,type Snapshot,type Reply,type Request,type Point} from './model.js';
 export class PreviewBackend implements Backend{
- state:Snapshot={version:'0.1.2',devices:[{id:'preview',model:'演示 iPhone（虚拟）',ios:'—'}],selected_device:'preview',connected:false,recovery:false,session:null,routes:[],selected_route:'',route:null,host:null,records:[],error:'',library_ready:true};
+ state:Snapshot={version:'0.1.3',devices:[{id:'preview',model:'演示 iPhone（虚拟）',ios:'—'}],selected_device:'preview',connected:false,recovery:false,session:null,routes:[],selected_route:'',route:null,host:null,records:[],error:'',library_ready:true};
  constructor(){
   const points:Array<Point>=Array.from({length:120},(_,i)=>{const a=i/119*Math.PI*2;return {latitude:31.2304+.004*Math.sin(a)+.0007*Math.sin(a*3),longitude:121.4737+.007*Math.cos(a)+.001*Math.sin(a*2)}});
   const route={id:'synthetic-preview',name:'湖畔环线 · 合成示例',points,distance:totalDistance(points),duration:1200};
@@ -8,7 +8,7 @@ export class PreviewBackend implements Backend{
  }
  async call(q:Request):Promise<Reply>{
   const s=this.state;
-  if(s.session?.kind==='route'&&Date.now()-Date.parse(s.session.started)>(s.session.seconds+1)*1000){s.records.push({at:new Date().toISOString(),action:'route',result:'planned_complete'},{at:new Date().toISOString(),action:'clear',result:'command_succeeded'});s.session=null;s.recovery=false}
+  if(s.session?.kind==='route'&&!s.session.completed&&Date.now()-Date.parse(s.session.started)>(s.session.seconds+1)*1000){s.records.push({at:new Date().toISOString(),action:'route',result:'planned_complete'});s.session.completed=true}
   if(q.action==='connect'){await new Promise(r=>setTimeout(r,450));s.connected=true}
   if(q.action==='start'||q.action==='point'){s.connected=true;s.recovery=true;s.session={kind:q.action==='start'?'route':'point',started:new Date().toISOString(),seconds:s.route?.duration??120};s.records.push({at:new Date().toISOString(),action:'location',result:'accepted'})}
   if(q.action==='clear'){s.session=null;s.recovery=false}

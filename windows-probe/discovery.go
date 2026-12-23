@@ -12,6 +12,7 @@ type ScanIssue struct {
 
 // Counts and fixed codes only: no serial numbers, device names or raw errors.
 type DiscoveryInfo struct {
+	usbIDs           []string    // private enumeration evidence; never included in reports
 	Enumerated       bool        `json:"enumerated"`
 	RawEntries       int         `json:"raw_entries"`
 	USBEntries       int         `json:"usb_entries"`
@@ -49,6 +50,7 @@ func discoverDevices(list func() (ios.DeviceList, error), read func(ios.DeviceEn
 			continue
 		}
 		id := d.Properties.SerialNumber
+		diagnostic.usbIDs = append(diagnostic.usbIDs, id)
 		if seen[id] {
 			continue
 		}
