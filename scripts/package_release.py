@@ -15,7 +15,7 @@ from pathlib import Path
 from zipfile import ZIP_DEFLATED, ZipFile
 
 ROOT = Path(__file__).resolve().parents[1]
-TOP = ["README.md", "DESIGN.md", "LICENSE", "VERSION", "CHANGELOG.md", "build.sh", "Icon.swift", "使用说明.md", ".gitignore"]
+TOP = ["README.md", "AGENTS.md", "DESIGN.md", "LICENSE", "VERSION", "CHANGELOG.md", "build.sh", "Icon.swift", "使用说明.md", ".gitignore"]
 TREES = ["Sources/*.swift", "Resources/Info.plist", "Resources/AppIconSource.png", "Resources/Fonts/*", "docs/*.md", "scripts/package_release.py", "Tests/*.swift", "Tests/*.py", ".github/ISSUE_TEMPLATE/*.yml",
          "windows-probe/*.go", "windows-probe/go.mod", "windows-probe/go.sum", "windows-probe/*.py", "windows-probe/*.md", ".github/workflows/windows-probe.yml",
          "windows-app/package.json", "windows-app/package-lock.json", "windows-app/tsconfig.json", "windows-app/README.md", "windows-app/src/*", "windows-app/tests/*.mjs", "windows-app/tests/*.py", "windows-app/scripts/*", "windows-app/src-tauri/Cargo.toml", "windows-app/src-tauri/Cargo.lock", "windows-app/src-tauri/build.rs", "windows-app/src-tauri/tauri.conf.json", "windows-app/src-tauri/src/*.rs", "windows-app/src-tauri/capabilities/*.json", "windows-app/src-tauri/windows/*.nsh", "windows-app/src-tauri/icons/*", "windows-app/license-overrides/*/*", ".github/workflows/windows-app.yml"]
