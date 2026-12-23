@@ -38,7 +38,7 @@ struct Simulation: Codable {
 
 @MainActor final class AppModel: ObservableObject {
     static let shared = AppModel()
-    @Published var page: Page? = .home
+    @Published var page: Page? = .route
     @Published var phones: [Phone] = []
     @Published var selectedID = ""
     @Published var busy = false
@@ -113,10 +113,6 @@ struct Simulation: Codable {
         logURL=DeviceService.support.appendingPathComponent("console.log")
         routeStore=RouteLibraryStore()
         xcodePath = DeviceService.discoverXcode(preferred: UserDefaults.standard.string(forKey: "xcodePath"))
-        if !UserDefaults.standard.bool(forKey: "setupPageShown") {
-            page = .setup
-            UserDefaults.standard.set(true, forKey: "setupPageShown")
-        }
         do {
             try DeviceService.prepareDirectory()
             if let data = try? Data(contentsOf: stateURL) {
@@ -157,7 +153,6 @@ struct Simulation: Codable {
         logURL=testDirectory.appendingPathComponent("console.log")
         routeStore=RouteLibraryStore(root:testDirectory)
         xcodePath="/Applications/Xcode.app"
-        page = .route
         try! FileManager.default.createDirectory(at:testDirectory,withIntermediateDirectories:true)
         restoreLibrary()
     }
