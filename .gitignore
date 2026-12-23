@@ -21,5 +21,12 @@ SavedRoutes/
 session.json
 route-library.json
 last-route.json
+node_modules/
+windows-app/ui/
+windows-app/licenses/
+windows-app/.engine-packages/
+windows-app/src-tauri/target/
+windows-app/src-tauri/gen/
+windows-app/src-tauri/binaries/*
 Command-*/
 __pycache__/

@@ -1,0 +1,63 @@
+name: Bifrost Windows probe
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [codex/windows-probe]
+    paths:
+      - 'windows-probe/**'
+      - '.github/workflows/windows-probe.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-probe-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  offline-checks:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, windows-2022]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: windows-probe
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
+        with:
+          go-version: '1.27.5'
+          cache-dependency-path: windows-probe/go.sum
+      - name: Verify locked modules
+        run: go mod verify
+      - name: Offline tests
+        run: go test -mod=readonly -count=1 ./...
+      - name: Race checks on Mac
+        if: runner.os == 'macOS'
+        run: go test -mod=readonly -race ./...
+      - name: Build test package
+        if: runner.os == 'Windows'
+        run: python package.py --commit ${{ github.sha }}
+      - name: Offline executable smoke check
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $probe = Get-ChildItem ../dist/windows-probe -Filter BifrostProbe.exe -Recurse | Select-Object -First 1
+          & $probe.FullName --self-test
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & $probe.FullName --backend coredevice --self-test
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Upload Windows test package
+        if: runner.os == 'Windows'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: BifrostProbe-windows-${{ github.sha }}
+          path: |
+            dist/windows-probe/*.zip
+            dist/windows-probe/*.sha256
+          if-no-files-found: error
+          retention-days: 14
