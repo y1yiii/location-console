@@ -44,6 +44,8 @@ struct Simulation: Codable {
     @Published var busy = false
     @Published var isStartingSimulation = false
     @Published var isClearingSimulation = false
+    @Published var isChangingRoutePlayback = false
+    @Published var isResumingRoute = false
     @Published var isRefreshing = false
     @Published var isCheckingEnvironment = false
     @Published var environmentReport: SetupReport?
@@ -439,9 +441,10 @@ struct Simulation: Codable {
         guard duration-elapsed > 0.05 else { return }
         busy=true; error=nil
         let resuming=current.isPaused
+        isResumingRoute=resuming; isChangingRoutePlayback=true
         operation=resuming ? "正在继续回放…" : "正在暂停回放…"
         routeCompletionTask?.cancel(); routeCompletionTask=nil
-        defer { busy=false; operation="" }
+        defer { busy=false; isChangingRoutePlayback=false; operation="" }
         do {
             current.elapsedBeforePause=elapsed
             // Persist a conservative recovery state before changing the phone.

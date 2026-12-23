@@ -10,9 +10,9 @@ struct RoutePlaybackProgress:View {
                 pending("正在准备回放…")
             } else if model.isClearingSimulation {
                 pending("正在清除…")
-            } else if model.busy {
+            } else if model.busy && !model.isChangingRoutePlayback {
                 pending(model.operation)
-            } else if model.uncertain {
+            } else if model.uncertain && !model.isChangingRoutePlayback {
                 VStack(alignment:.leading,spacing:7) {
                     TypeText("模拟状态待确认",size:ConsoleType.small).foregroundStyle(.orange)
                     TypeText("请停止并清除后重试",size:ConsoleType.label).foregroundStyle(dim)

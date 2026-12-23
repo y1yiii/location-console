@@ -21,17 +21,18 @@ import MapKit
         var commands=[[String]]()
         model.setSimulationCommandForTesting {args,_,_ in
             let disk=try JSONDecoder().decode(Simulation.self,from:Data(contentsOf:root.appendingPathComponent("session.json")))
+            precondition(model.isChangingRoutePlayback && model.busy)
             precondition(disk.isPaused,"Recovery marker must precede device command")
             commands.append(args)
             return CommandResult(data:nil,output:"fixture acknowledged")
         }
         await model.toggleRoutePause()
-        precondition(model.simulation!.isPaused && !model.uncertain)
+        precondition(model.simulation!.isPaused && !model.uncertain && !model.isChangingRoutePlayback)
         let frozen=model.simulation!.elapsed()
         precondition(abs(model.simulation!.elapsed(at:Date().addingTimeInterval(300))-frozen)<0.001)
         precondition(commands.last!.contains("coordinate"))
         await model.toggleRoutePause()
-        precondition(!model.simulation!.isPaused && !model.uncertain)
+        precondition(!model.simulation!.isPaused && !model.uncertain && !model.isChangingRoutePlayback)
         precondition(abs(model.simulation!.elapsed()-frozen)<1)
         let payload=try JSONSerialization.jsonObject(with:Data(contentsOf:path)) as! [String:Any]
         let waypoints=payload["waypoints"] as! [[String:Double]]
@@ -39,7 +40,7 @@ import MapKit
         precondition(commands.last!.contains("route"))
         model.setSimulationCommandForTesting {_,_,_ in throw ConsoleError("fixture disconnected")}
         await model.toggleRoutePause()
-        precondition(model.uncertain && model.simulation != nil)
+        precondition(model.uncertain && model.simulation != nil && !model.isChangingRoutePlayback)
         let count=commands.count
         await model.toggleRoutePause()
         precondition(commands.count == count)

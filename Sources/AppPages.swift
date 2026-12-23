@@ -166,7 +166,7 @@ struct SessionStrip:View {
                 }.foregroundStyle(dim).frame(minHeight:32)
                     .padding(.horizontal,26).padding(.vertical,12)
                     .background(gold.opacity(0.035)).overlay(alignment:.top) {Rectangle().fill(separator).frame(height:1)}
-            } else if session.kind == "route", !model.uncertain, let duration=session.duration, duration > 0 {
+            } else if session.kind == "route", (!model.uncertain || model.isChangingRoutePlayback), let duration=session.duration, duration > 0 {
                 HStack(spacing:24) {
                     TimelineView(.periodic(from:.now,by:1)) {context in
                         let elapsed=session.elapsed(at:context.date)

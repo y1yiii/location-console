@@ -63,7 +63,7 @@ import AppKit
         func reset() {
             model.page = .route;model.route=originalRoute;model.savedRoutes=originalRoutes;model.selectedRouteID=originalID
             model.durationText=originalRoute.defaultDurationText;model.simulation=nil;model.uncertain=false;model.error=nil
-            model.busy=false;model.isStartingSimulation=false;model.isClearingSimulation=false;model.phones=[];model.selectedID="";model.deviceSnapshotFresh=true;model.environmentReport=nil
+            model.busy=false;model.isChangingRoutePlayback=false;model.isResumingRoute=false;model.isStartingSimulation=false;model.isClearingSimulation=false;model.phones=[];model.selectedID="";model.deviceSnapshotFresh=true;model.environmentReport=nil
             model.notice="请在「环境检查」查看本机环境和手机开发准备。"
         }
         let desktop=CGSize(width:1360,height:860),compact=CGSize(width:1120,height:700)
@@ -75,6 +75,8 @@ import AppKit
             ("route-session",compact,{reset();model.simulation=session}),
             ("route-session-desktop",desktop,{reset();model.simulation=session}),
             ("route-paused",compact,{reset();var paused=session;paused.elapsedBeforePause=120;paused.pausedAt=Date();paused.playbackRoute=originalRoute;model.simulation=paused}),
+            ("route-pausing",compact,{reset();model.simulation=session;model.busy=true;model.isChangingRoutePlayback=true;model.uncertain=true;model.operation="正在暂停回放…"}),
+            ("route-resuming",compact,{reset();var paused=session;paused.elapsedBeforePause=120;paused.pausedAt=Date();model.simulation=paused;model.busy=true;model.isChangingRoutePlayback=true;model.isResumingRoute=true;model.uncertain=true;model.operation="正在继续回放…"}),
             ("route-complete",compact,{reset();model.simulation=Simulation(deviceID:"fixture",deviceName:"示例 iPhone",kind:"route",title:originalRoute.name,started:Date().addingTimeInterval(-2000),duration:600,routePath:nil)}),
             ("route-starting",compact,{reset();model.simulation=session;model.uncertain=true;model.busy=true;model.isStartingSimulation=true;model.operation="正在向 iPhone 发送模拟请求"}),
             ("route-clearing",compact,{reset();model.simulation=session;model.busy=true;model.isClearingSimulation=true;model.operation="正在清除模拟定位"}),
