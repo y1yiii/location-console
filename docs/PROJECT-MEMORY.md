@@ -9,7 +9,7 @@
 - 各平台共享名称、视觉语言、功能语义和已确认交互；不意味着 SwiftUI 代码直接运行在 Windows。
 - 2026-12-23 新 Mac 任务：路线暂停/继续与固定定位地图选点，已实现并安装构建 34，手机暂停效果仍待真机验收。
 - 当前 Mac 安装版：Bifrost 1.3.0，构建 34（2026-12-23 本次安装）；源码 VERSION 为 1.3.0-beta.1。二者不要混为发布状态。
-- Windows 最新已交付测试版为 0.1.2，代码 `99dcc325628496bdb4cea3bf8efdf75aae63c4a5`；GitHub 开发分支 `codex/windows-probe`，草稿 PR #1；未合并为正式版。
+- Windows 最新已交付测试版为 0.1.3，代码 `f27e24f7223bfe8d30979b698ff50488f1226a24`；GitHub 开发分支 `codex/windows-probe`，草稿 PR #1；未合并为正式版。
 
 ## 长期产品与沟通约定
 
@@ -45,11 +45,12 @@
 - Windows 0.1.3 主按钮固定 148px，内部图标与文字组合居中；这个 px 数值不是 Mac 的 pt 规格。Mac 下一次相关修改应按原生实际字形和布局测量。
 - Windows 设备选择用深色应用内列表，支持鼠标、方向键、Enter/Escape；替换了颜色割裂的系统原生 select。
 - Windows 运行窗口显式设置圆角 PNG，构建监听 ICO/PNG，安装后请求 Shell 刷新；从实际 EXE 提取的图标已确认透明圆角和原渐变。旧固定任务栏缓存仍可能需重新固定。
-- Windows 用户 2026-12-23 明确要求结束提醒使用 Windows 系统通知，去掉应用内完成条和清除成功浮层；自然回放结束保留模拟会话，手动清除。退出清理仍保留。0.1.3 正在构建；Mac 现有实现应按该平台任务单独处理。
+- Windows 用户 2026-12-23 明确要求结束提醒使用 Windows 系统通知，去掉应用内完成条和清除成功浮层；自然回放结束保留模拟会话，手动清除。退出清理仍保留。0.1.3 已构建并交付；Mac 现有实现应按该平台任务单独处理。
 - Mac 从构建 33 扩展为构建 34（暂停和地图选点）；以上 Windows 专属修正没有自动回移到已安装 Mac。用户未要求的回移不要擅自执行。
 
 ## 验证、交付与已知边界
 
+- Windows 0.1.3：[CI 51290525838](https://github.com/y1yiii/location-console/actions/runs/51290525838)，Windows 编译、EXE 图标占比/圆角及离线自检通过。本机安装包 `Bifrost-Windows-0.1.3-f27e24f7.zip` 校验通过，SHA-256 `0729355d1012eeb697a0844c6fc6e84b1589d95b8fbaa23ea7e56fdb5de48c47`。待实机确认系统通知、USB 插拔及保留终点。
 - Windows 0.1.2：[CI 51055621707](https://github.com/y1yiii/location-console/actions/runs/51055621707)，源码/EXE 图标检查、构建和打包自检通过。
 - 最近五项修正按用户 Windows 截图重新审查；1280×800、1080×700 浏览器及实际 EXE 图标证据通过，未宣称完整 Windows GUI/USB/现有任务栏缓存均已验收。
 - 安装包：Bifrost-Windows-0.1.2-99dcc325.zip；SHA-256 `44538b44e67b8f1ea63031e309e8c6ad6e90f346c3a7c2fc4a11b08271b3511b`。
