@@ -10,6 +10,8 @@ struct RoutePlaybackProgress:View {
                 pending("正在准备回放…")
             } else if model.isClearingSimulation {
                 pending("正在清除…")
+            } else if model.busy {
+                pending(model.operation)
             } else if model.uncertain {
                 VStack(alignment:.leading,spacing:7) {
                     TypeText("模拟状态待确认",size:ConsoleType.small).foregroundStyle(.orange)
@@ -17,11 +19,11 @@ struct RoutePlaybackProgress:View {
                 }
             } else if let duration=session.duration,duration > 0 {
                 TimelineView(.periodic(from:.now,by:1)) {context in
-                    let elapsed=max(0,context.date.timeIntervalSince(session.started))
+                    let elapsed=session.elapsed(at:context.date)
                     let progress=min(1,elapsed/duration)
                     VStack(alignment:.leading,spacing:7) {
                         HStack(spacing:8) {
-                            TypeText("回放进度",size:ConsoleType.small)
+                            TypeText(session.isPaused ? "已暂停":"回放进度",size:ConsoleType.small)
                             TypeText("\(Int(progress*100))%",size:ConsoleType.small)
                             Spacer(minLength:0)
                         }

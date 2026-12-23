@@ -13,6 +13,10 @@ sdk=subprocess.check_output(['xcrun','--sdk','macosx','--show-sdk-path'],text=Tr
 sources=sorted(p for p in (project/'Sources').glob('*.swift') if p.name!='Main.swift')+[project/'Tests/RouteRenameChecks.swift',project/'Tests/RoutePlaybackMotion.swift']
 subprocess.run(['xcrun','--sdk','macosx','swiftc','-D','UI_INTEGRATION_TESTING','-swift-version','5','-O','-parse-as-library','-target','arm64-apple-macos14.0','-sdk',sdk,'-module-cache-path',str(project/'.build/module-cache'),*[str(p) for p in sources],str(project/'Tests/UIIntegration.swift'),'-o',str(app/'Contents/MacOS/UIIntegration')],check=True)
 subprocess.run(['codesign','--force','--sign','-',str(app)],check=True)
+pause_binary=out/'PauseChecks'
+pause_sources=sorted(p for p in (project/'Sources').glob('*.swift') if p.name!='Main.swift')+[project/'Tests/PauseChecks.swift']
+subprocess.run(['xcrun','--sdk','macosx','swiftc','-D','UI_INTEGRATION_TESTING','-swift-version','5','-parse-as-library','-target','arm64-apple-macos14.0','-sdk',sdk,'-module-cache-path',str(project/'.build/module-cache'),*[str(p) for p in pause_sources],'-o',str(pause_binary)],check=True)
+print(subprocess.check_output([str(pause_binary)],text=True))
 data=Path.home()/'Library/Application Support/LocationConsole'
 def route_hashes():
     paths=list((data/'SavedRoutes').glob('*.json'))+[data/'route-library.json']

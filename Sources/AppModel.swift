@@ -25,6 +25,15 @@ struct Simulation: Codable {
     let started: Date
     let duration: Double?
     let routePath: String?
+    var playbackRoute: Route? = nil
+    var elapsedBeforePause: Double? = nil
+    var pausedAt: Date? = nil
+    var segmentStarted: Date? = nil
+    var isPaused: Bool { pausedAt != nil }
+    func elapsed(at date: Date = Date()) -> Double {
+        let value = (elapsedBeforePause ?? 0) + (isPaused ? 0 : max(0,date.timeIntervalSince(segmentStarted ?? started)))
+        return min(duration ?? value,max(0,value))
+    }
 }
 
 @MainActor final class AppModel: ObservableObject {
@@ -61,6 +70,9 @@ struct Simulation: Codable {
             UserDefaults.standard.set(xcodePath, forKey: "xcodePath")
             if oldValue != xcodePath { environmentReport = nil; deviceSnapshotFresh = false }
         }
+    }
+    private var simulationCommand:([String],String,Int) async throws -> CommandResult = {args,xcode,timeout in
+        try await DeviceService.run(args,xcode:xcode,timeout:timeout)
     }
     private var keepAwake: Process?
     private var refreshTask: Task<CommandResult, Error>?
@@ -137,6 +149,7 @@ struct Simulation: Codable {
 
     #if UI_INTEGRATION_TESTING
     // Compiled only into the isolated verification app; production always uses the original data directory.
+    func setSimulationCommandForTesting(_ command:@escaping ([String],String,Int) async throws -> CommandResult) { simulationCommand=command }
     init(testDirectory:URL) {
         stateURL=testDirectory.appendingPathComponent("session.json")
         logURL=testDirectory.appendingPathComponent("console.log")
@@ -391,8 +404,9 @@ struct Simulation: Codable {
             let duration = try parseDuration(durationText)
             let path = DeviceService.support.appendingPathComponent("route-" + UUID().uuidString + ".json")
             try route.nativeData(duration: duration).write(to: path, options: .atomic)
-            let session = Simulation(deviceID: phone.id, deviceName: phone.name, kind: "route", title: route.name,
+            var session = Simulation(deviceID: phone.id, deviceName: phone.name, kind: "route", title: route.name,
                                      started: Date(), duration: duration, routePath: path.path)
+            session.playbackRoute = route
             await start(session, arguments: ["device", "simulate", "location", "route", "--device", phone.id, "--route-file", path.path])
             if simulation == nil { try? FileManager.default.removeItem(at: path) }
         } catch { fail(error) }
@@ -407,12 +421,50 @@ struct Simulation: Codable {
             try JSONEncoder().encode(session).write(to: stateURL, options: .atomic)
             simulation = session; uncertain = true; preventSleep()
             addLog("发送\(session.kind == "route" ? "路线回放" : "固定定位")请求：\(session.title)，设备 \(session.deviceName)。")
-            let result = try await DeviceService.run(arguments, xcode: xcodePath, timeout: 40)
-            uncertain = false
-            scheduleRouteCompletion(for: session)
+            let result = try await simulationCommand(arguments,xcodePath,40)
+            var accepted=session
+            accepted.segmentStarted=Date()
+            try JSONEncoder().encode(accepted).write(to:stateURL,options:.atomic)
+            simulation=accepted; uncertain = false
+            scheduleRouteCompletion(for: accepted)
             notice = session.kind == "route" ? "回放请求已接受。按计划播放一次，预计到达后保持终点。" : "固定定位请求已接受。请在手机地图确认蓝点位置。"
             addLog("Xcode 已接受请求。\n\(result.output)")
         } catch { fail(error); notice = "启动状态未确认。请停止并清除，再在手机上核对。" }
+    }
+
+    func toggleRoutePause() async {
+        guard !busy, !uncertain, var current=simulation, current.kind == "route",
+              let duration=current.duration, let track=current.playbackRoute else { return }
+        let elapsed=current.elapsed()
+        guard duration-elapsed > 0.05 else { return }
+        busy=true; error=nil
+        let resuming=current.isPaused
+        operation=resuming ? "正在继续回放…" : "正在暂停回放…"
+        routeCompletionTask?.cancel(); routeCompletionTask=nil
+        defer { busy=false; operation="" }
+        do {
+            current.elapsedBeforePause=elapsed
+            // Persist a conservative recovery state before changing the phone.
+            current.pausedAt=Date()
+            try JSONEncoder().encode(current).write(to:stateURL,options:.atomic)
+            simulation=current; uncertain=true
+            if resuming {
+                let remaining=try track.remaining(after:elapsed/duration)
+                guard let path=current.routePath else { throw ConsoleError("路线恢复文件不可用，请停止并清除。") }
+                try remaining.nativeData(duration:duration-elapsed).write(to:URL(fileURLWithPath:path),options:.atomic)
+                _ = try await simulationCommand(["device","simulate","location","route","--device",current.deviceID,"--route-file",path],xcodePath,40)
+                current.pausedAt=nil; current.segmentStarted=Date()
+            } else {
+                let point=track.point(at:elapsed/duration)
+                _ = try await simulationCommand(["device","simulate","location","coordinate","--device",current.deviceID,"--latitude",String(point.latitude),"--longitude",String(point.longitude)],xcodePath,25)
+            }
+            try JSONEncoder().encode(current).write(to:stateURL,options:.atomic)
+            simulation=current; uncertain=false
+            showRouteCompletion=false
+            if !current.isPaused { scheduleRouteCompletion(for:current) }
+            notice=resuming ? "已继续回放。" : "已暂停，保持计划当前位置；可继续或停止并清除。"
+            addLog(resuming ? "继续剩余路线。" : "暂停路线，已发送计划当前位置固定定位。")
+        } catch { uncertain=true; fail(error); notice="暂停或继续状态未确认，请停止并清除。" }
     }
 
     @discardableResult func clear() async -> Bool {
@@ -423,7 +475,7 @@ struct Simulation: Codable {
         busy = true; isClearingSimulation = true; operation = "正在清除模拟定位"; error = nil
         defer { busy = false; isClearingSimulation = false; operation = "" }
         do {
-            let result = try await DeviceService.run(["device", "simulate", "location", "clear", "--device", deviceID], xcode: xcodePath, timeout: 25)
+            let result = try await simulationCommand(["device", "simulate", "location", "clear", "--device", deviceID],xcodePath,25)
             if FileManager.default.fileExists(atPath: stateURL.path) { try FileManager.default.removeItem(at: stateURL) }
             if let path = simulation?.routePath { try? FileManager.default.removeItem(atPath: path) }
             routeCompletionTask?.cancel(); routeCompletionTask = nil
@@ -448,7 +500,7 @@ struct Simulation: Codable {
                 guard let self, let current = self.simulation,
                       current.started == session.started,
                       current.deviceID == session.deviceID, !self.uncertain else { return }
-                if !self.busy && Date().timeIntervalSince(session.started) >= duration {
+                if !self.busy && !current.isPaused && current.elapsed() >= duration {
                     self.routeCompletionMessage = "「\(session.title)」的计划耗时已结束，进度为 100%。请在手机确认是否已到达终点；结束记录后，点击「停止并清除」恢复真实定位。"
                     self.notice = "路线回放已完成（按计划）。请在手机确认终点，使用完毕后停止并清除。"
                     self.addLog("路线计划进度达到 100%：\(session.title)。已提醒核对终点；模拟会话尚未清除。")

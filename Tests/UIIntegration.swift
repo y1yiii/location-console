@@ -74,6 +74,7 @@ import AppKit
             ("route-empty",compact,{reset();model.savedRoutes=[];model.selectedRouteID=nil;model.route=nil;model.durationText=""}),
             ("route-session",compact,{reset();model.simulation=session}),
             ("route-session-desktop",desktop,{reset();model.simulation=session}),
+            ("route-paused",compact,{reset();var paused=session;paused.elapsedBeforePause=120;paused.pausedAt=Date();paused.playbackRoute=originalRoute;model.simulation=paused}),
             ("route-complete",compact,{reset();model.simulation=Simulation(deviceID:"fixture",deviceName:"示例 iPhone",kind:"route",title:originalRoute.name,started:Date().addingTimeInterval(-2000),duration:600,routePath:nil)}),
             ("route-starting",compact,{reset();model.simulation=session;model.uncertain=true;model.busy=true;model.isStartingSimulation=true;model.operation="正在向 iPhone 发送模拟请求"}),
             ("route-clearing",compact,{reset();model.simulation=session;model.busy=true;model.isClearingSimulation=true;model.operation="正在清除模拟定位"}),

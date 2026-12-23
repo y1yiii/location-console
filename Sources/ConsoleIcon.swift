@@ -3,7 +3,7 @@ import AppKit
 
 /// Authored on a 24-point grid. One optical weight, round caps and open contours.
 enum ConsoleGlyph: String, CaseIterable {
-    case route, location, environment, logs, add, more, play, device, warning, reset, home, help, refresh, stop, close, export
+    case pause, route, location, environment, logs, add, more, play, device, warning, reset, home, help, refresh, stop, close, export
 
     // AppKit-backed Menu labels require an Image rather than an arbitrary SwiftUI shape.
     var menuImage: NSImage {
@@ -47,6 +47,8 @@ private struct ConsoleIconOutline: Shape {
             p.addCurve(to:CGPoint(x:x,y:y),control1:CGPoint(x:a,y:b),control2:CGPoint(x:c,y:d))
         }
         switch glyph {
+        case .pause:
+            move(8,5);line(8,19);move(16,5);line(16,19)
         case .route:
             circle(5,5,2); circle(19,19,2)
             move(5,7); curve(12,12,5,12,7,12); curve(19,17,17,12,19,12)

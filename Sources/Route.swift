@@ -102,6 +102,12 @@ struct Route: Codable {
         return points[lo - 1].interpolated(to: points[lo], fraction: segment > 0 ? (target - cumulative[lo - 1]) / segment : 0)
     }
 
+    func remaining(after fraction:Double) throws -> Route {
+        let fraction=max(0,min(1,fraction))
+        let target=fraction*distance
+        return try Route(name:name,points:[point(at:fraction)] + points.enumerated().filter { cumulative[$0.offset] > target }.map(\.element))
+    }
+
     func nativeData(duration: Double) throws -> Data {
         var samples: [Point] = []
         let steps = Int(ceil(duration / 0.5))

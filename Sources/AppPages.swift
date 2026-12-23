@@ -169,7 +169,7 @@ struct SessionStrip:View {
             } else if session.kind == "route", !model.uncertain, let duration=session.duration, duration > 0 {
                 HStack(spacing:24) {
                     TimelineView(.periodic(from:.now,by:1)) {context in
-                        let elapsed=max(0,context.date.timeIntervalSince(session.started))
+                        let elapsed=session.elapsed(at:context.date)
                         let progress=min(1,elapsed/duration)
                         VStack(alignment:.leading,spacing:7) {
                             HStack(spacing:8) {
@@ -197,7 +197,7 @@ struct SessionStrip:View {
                     }.frame(maxWidth:260,alignment:.leading)
                     if let duration=session.duration,duration > 0,!model.uncertain {
                         TimelineView(.periodic(from:.now,by:1)) {context in
-                            let elapsed=max(0,context.date.timeIntervalSince(session.started))
+                            let elapsed=session.elapsed(at:context.date)
                             let progress=min(1,elapsed/duration)
                             VStack(alignment:.leading,spacing:7) {
                                 TypeText(progress >= 1 ? "已完成（按计划）":"计划进度 \(Int(progress*100))%",size:ConsoleType.small)

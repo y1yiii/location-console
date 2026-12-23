@@ -273,7 +273,7 @@ struct ConsoleView: View {
             ZStack {
                 if let session=model.simulation,session.kind == "route",!model.uncertain,let duration=session.duration,duration > 0 {
                     TimelineView(.periodic(from:.now,by:1)) {context in
-                        InstrumentTrace(route:model.route,progress:min(1,max(0,context.date.timeIntervalSince(session.started)/duration)))
+                        InstrumentTrace(route:model.route,progress:min(1,max(0,session.elapsed(at:context.date)/duration)))
                     }
                 } else {InstrumentTrace(route:model.route).id(model.selectedRouteID).transition(.opacity)}
             }
@@ -311,6 +311,12 @@ struct ConsoleView: View {
             }.frame(maxWidth:.infinity).padding(.horizontal,24)
                 .animation(ConsoleMotion.change(reduced),value:routeSession != nil)
             VStack(spacing:4) {
+                if let session=routeSession,!model.uncertain {
+                    Button {Task {await model.toggleRoutePause()}} label:{
+                        HStack(spacing:6) {ConsoleIcon(glyph:session.isPaused ? .play:.pause,size:15);TypeText(session.isPaused ? "继续回放":"暂停回放",size:ConsoleType.label)}
+                            .frame(width:136,height:24)
+                    }.buttonStyle(QuietTextStyle()).disabled(model.busy || session.elapsed() >= (session.duration ?? 0))
+                }
                 Button {
                     Task {if routeSession != nil {_=await model.clear()} else {await model.startRoute()}}
                 } label:{
@@ -365,13 +371,17 @@ struct ConsoleView: View {
                 case .help: HelpPanel()
                 case .coordinate:
                     TypeText("固定定位",size:ConsoleType.page)
+                    CoordinateMap(selectedPoint:coordinatePoint,seed:model.route?.points.first,isEnabled:!model.busy && model.simulation == nil) {point in
+                        model.latitude=String(format:"%.6f",point.latitude)
+                        model.longitude=String(format:"%.6f",point.longitude)
+                    }.frame(height:350).clipShape(RoundedRectangle(cornerRadius:8))
                     HStack(spacing:30) {
                         field("纬度",input:.latitude,value:$model.latitude,prompt:"30.000000")
                         field("经度",input:.longitude,value:$model.longitude,prompt:"120.000000")
                     }.disabled(model.busy || model.simulation != nil)
                     Button {Task {await model.startCoordinate()}} label:{TypeText("应用固定坐标",size:ConsoleType.item).foregroundStyle(.black)}
                         .buttonStyle(.borderedProminent).disabled(!model.canStart)
-                    TypeText("使用十进制度数。应用后会保持固定位置，结束时请停止并清除。",size:ConsoleType.body).foregroundStyle(dim)
+                    TypeText("点击地图选点，或输入经纬度；确认后再应用。结束时请停止并清除。",size:ConsoleType.body).foregroundStyle(dim)
                     if !model.canStart && model.simulation == nil {
                         Button {navigate(.setup)} label:{TypeText("检查环境与设备准备",size:ConsoleType.body).foregroundStyle(paleGold)}.buttonStyle(.bordered)
                     }
@@ -379,6 +389,11 @@ struct ConsoleView: View {
                 }
             }.padding(38).frame(maxWidth:.infinity,alignment:.topLeading)
         }.frame(maxWidth:.infinity,maxHeight:.infinity,alignment:.topLeading)
+    }
+    private var coordinatePoint:Point? {
+        guard let lat=Double(model.latitude),let lon=Double(model.longitude) else {return nil}
+        let point=Point(latitude:lat,longitude:lon)
+        return point.valid ? point:nil
     }
     private func field(_ title:String,input:InputFocus,value:Binding<String>,prompt:String)->some View {
         VStack(alignment:.leading,spacing:12) {
