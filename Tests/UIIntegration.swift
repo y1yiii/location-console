@@ -116,7 +116,9 @@ import AppKit
             }
         }
         DispatchQueue.main.async {
-            checkPlaybackControlUpdates(model:model,session:session) {renderNext()}
+            checkPlaybackControlUpdates(model:model,session:session) {
+                checkProgressContinuity(model:model,session:session,output:output.appendingPathComponent("progress-continuity")) {renderNext()}
+            }
         };app.run()
     }
 }

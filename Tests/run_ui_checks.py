@@ -10,7 +10,7 @@ shutil.copytree(project/'Resources/Fonts',res/'Fonts',dirs_exist_ok=True)
 with (app/'Contents/Info.plist').open('wb') as f:
     plistlib.dump(dict(CFBundleIdentifier='local.locationconsole.integration',CFBundleExecutable='UIIntegration',CFBundlePackageType='APPL',NSHighResolutionCapable=True,LSMinimumSystemVersion='14.0'),f)
 sdk=subprocess.check_output(['xcrun','--sdk','macosx','--show-sdk-path'],text=True).strip()
-sources=sorted(p for p in (project/'Sources').glob('*.swift') if p.name!='Main.swift')+[project/'Tests/RouteRenameChecks.swift',project/'Tests/RoutePlaybackMotion.swift',project/'Tests/PlaybackControlChecks.swift']
+sources=sorted(p for p in (project/'Sources').glob('*.swift') if p.name!='Main.swift')+[project/'Tests/RouteRenameChecks.swift',project/'Tests/RoutePlaybackMotion.swift',project/'Tests/PlaybackControlChecks.swift',project/'Tests/ProgressContinuityChecks.swift']
 subprocess.run(['xcrun','--sdk','macosx','swiftc','-D','UI_INTEGRATION_TESTING','-swift-version','5','-O','-parse-as-library','-target','arm64-apple-macos14.0','-sdk',sdk,'-module-cache-path',str(project/'.build/module-cache'),*[str(p) for p in sources],str(project/'Tests/UIIntegration.swift'),'-o',str(app/'Contents/MacOS/UIIntegration')],check=True)
 subprocess.run(['codesign','--force','--sign','-',str(app)],check=True)
 pause_binary=out/'PauseChecks'
