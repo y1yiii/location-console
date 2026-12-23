@@ -310,38 +310,12 @@ struct ConsoleView: View {
                 }
             }.frame(maxWidth:.infinity).padding(.horizontal,24)
                 .animation(ConsoleMotion.change(reduced),value:routeSession != nil)
-            VStack(spacing:4) {
-                HStack(spacing:8) {
-                    if let session=routeSession, !model.uncertain || model.isChangingRoutePlayback {
-                        let paused=model.isChangingRoutePlayback ? model.isResumingRoute:session.isPaused
-                        Button {Task {await model.toggleRoutePause()}} label:{
-                            HStack(spacing:6) {
-                                if model.isChangingRoutePlayback {
-                                    ProgressView().controlSize(.small).scaleEffect(0.7).frame(width:17,height:17)
-                                } else {ConsoleIcon(glyph:paused ? .play:.pause,size:17)}
-                                TypeText(paused ? "继续":"暂停",size:ConsoleType.item)
-                            }.frame(width:72,height:36)
-                        }.buttonStyle(.bordered)
-                            .disabled(model.busy || session.elapsed() >= (session.duration ?? 0))
-                            .help(paused ? "从暂停处继续路线回放":"暂停回放并保持计划当前位置")
-                            .transition(.opacity)
-                    }
-                    Button {
-                        Task {if routeSession != nil {_=await model.clear()} else {await model.startRoute()}}
-                    } label:{
-                        HStack(spacing:6) {
-                            ConsoleIcon(glyph:routeSession == nil ? .play:.stop,size:17)
-                            TypeText(routeSession == nil ? "开始回放":"停止并清除",size:ConsoleType.item)
-                        }.foregroundStyle(.black).id(routeSession != nil).transition(.opacity)
-                            .frame(width:112,height:36)
-                    }
-                        .buttonStyle(.borderedProminent)
-                        .disabled(routeSession != nil ? model.busy:(!model.canStartRoute || model.route == nil || model.duration == nil))
-                        .help(routeSession == nil ? "将路线发送到所选 iPhone":"停止回放并清除所选设备模拟定位")
-                }.animation(ConsoleMotion.change(reduced),value:routeSession != nil)
-                Button {navigate(.setup)} label:{TypeText("检查环境",size:ConsoleType.label).frame(width:136,height:28)}
+            VStack(alignment:.trailing,spacing:4) {
+                PlaybackSplitButtons()
+                Button {navigate(.setup)} label:{TypeText("检查环境",size:ConsoleType.label).frame(width:140,height:28)}
                     .buttonStyle(QuietTextStyle()).help("查看环境与设备准备")
-            }
+            }.frame(width:244,alignment:.trailing)
+
         }.frame(maxWidth:.infinity,alignment:.leading).padding(.horizontal,26).padding(.vertical,20)
     }
     private var routeSession:Simulation? {

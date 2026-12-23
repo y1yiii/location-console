@@ -44,7 +44,7 @@ import AppKit
             } else {
                 model.simulation=nil
             }
-            let delays:[Double]=[0.02,0.06,0.12,0.24,0.36]
+            let delays:[Double]=[0.04,0.10,0.20,0.34,0.56]
             for (i,delay) in delays.enumerated() {
                 DispatchQueue.main.asyncAfter(deadline:.now()+delay) {
                     capture(i+1)
